@@ -746,6 +746,10 @@ public sealed partial class ManagementController(
         var report = await playReportService.GetPageAsync(new PlayTableQuery(), cancellationToken);
         return View(new PlaysDashboardViewModel
         {
+            MergeOptions = await context.Plays.AsNoTracking()
+                .OrderBy(play => play.PlayName).ThenBy(play => play.TheaterName).ThenBy(play => play.Id)
+                .Select(play => new MergePlayOption(play.Id, play.PlayName, play.TheaterName, play.RecordType))
+                .ToListAsync(cancellationToken),
             PlaysTable = PlayComplexTableFactory.Create(report),
             JuryVotingStatus = report.JuryVotingStatus,
             KunyeGirisStatus = report.KunyeGirisStatus,
@@ -1022,12 +1026,18 @@ public sealed partial class ManagementController(
             RecordType = play.RecordType,
             JuriOylamaStatus = play.JuriOylamaStatus,
             KunyeGirisStatus = !play.RecordType && play.KunyeGirisStatus,
+            PreviousProductionVersion = !play.RecordType && play.SourceFormId.HasValue
+                ? await context.Forms.Where(form => form.Id == play.SourceFormId)
+                    .Select(form => (bool?)form.PreviousProductionVersion).SingleOrDefaultAsync(cancellationToken)
+                : null,
             SelectedJuryIds = await context.JuryAssignedPlays.AsNoTracking()
                 .Where(item => item.PlayId == play.Id && item.IsPublished)
                 .Select(item => item.JuryId)
                 .Distinct()
                 .ToListAsync(cancellationToken)
         };
+        if (model.PreviousProductionVersion == false)
+            model.RepriseCandidates = await GetRepriseCandidatesAsync(play.Id, cancellationToken);
         await PopulateAddPlayOptionsAsync(model, cancellationToken, includeActiveStatus: !play.RecordType);
         return View(model);
     }
@@ -1128,6 +1138,26 @@ public sealed partial class ManagementController(
                 newSlug = $"{baseSlug}-{suffix++}";
             }
 
+            if (!play.RecordType && model.PreviousProductionVersion == true && play.SourceFormId.HasValue)
+            {
+                model.RepriseCandidates = await GetRepriseCandidatesAsync(play.Id, cancellationToken);
+                if (model.RepriseCandidates is not null && model.ConfirmedRepriseCandidateSet != model.RepriseCandidateSet)
+                {
+                    await transaction.RollbackAsync(cancellationToken);
+                    ViewData["RepriseReviewRequired"] = true;
+                    await PopulateAddPlayOptionsAsync(model, cancellationToken, includeActiveStatus: true);
+                    return View(nameof(EditPlay), model);
+                }
+                if (model.RepriseCandidates is { Count: > 0 })
+                {
+                    var ids = model.RepriseCandidates.Select(candidate => candidate.Id).ToArray();
+                    var affected = await context.PlayAwardCategories.Where(candidate => ids.Contains(candidate.Id))
+                        .ToListAsync(cancellationToken);
+                    foreach (var candidate in affected)
+                        await MarkCandidateDeletedAsync(candidate, currentUserId, cancellationToken);
+                }
+            }
+
             play.PlayName = model.PlayName;
             play.TheaterName = model.TheaterName;
             play.StatusCode = model.StatusCode!.Value;
@@ -1161,6 +1191,14 @@ public sealed partial class ManagementController(
                 }));
 
             await context.SaveChangesAsync(cancellationToken);
+            if (!play.RecordType && play.SourceFormId.HasValue && model.PreviousProductionVersion is bool reprise)
+            {
+                await context.Forms
+                    .Where(form => form.Id == play.SourceFormId && form.PreviousProductionVersion != reprise)
+                    .ExecuteUpdateAsync(update => update
+                        .SetProperty(form => form.PreviousProductionVersion, reprise)
+                        .SetProperty(form => form.UpdatedDate, play.UpdatedAt), cancellationToken);
+            }
             await transaction.CommitAsync(cancellationToken);
             TempData["GenericPopup.Type"] = "success";
             TempData["GenericPopup.Message"] = "Oyun başarıyla güncellendi.";
@@ -1181,10 +1219,31 @@ public sealed partial class ManagementController(
         CancellationToken cancellationToken)
     {
         model.ConfirmSimilarPlay = false;
+        if (!model.RecordType)
+            model.RepriseCandidates = await GetRepriseCandidatesAsync(model.Id, cancellationToken);
         TempData["GenericPopup.Type"] = "fail";
         TempData["GenericPopup.Message"] = message;
         await PopulateAddPlayOptionsAsync(model, cancellationToken, includeActiveStatus: !model.RecordType);
         return View(nameof(EditPlay), model);
+    }
+
+    private async Task<IReadOnlyList<RepriseCandidateViewModel>?> GetRepriseCandidatesAsync(Guid playId, CancellationToken cancellationToken)
+    {
+        var play = await context.Plays.AsNoTracking()
+            .Where(item => item.Id == playId && !item.RecordType && item.SourceForm != null &&
+                !item.SourceForm.PreviousProductionVersion)
+            .Select(item => new
+            {
+                Candidates = item.PlayAwardCategories
+                    .Where(candidate => candidate.IsPublished && candidate.AwardCategory.IsPublished &&
+                        candidate.AwardCategoryCode >= 1007 && candidate.AwardCategoryCode <= 1011)
+                    .OrderBy(candidate => candidate.AwardCategoryCode).ThenBy(candidate => candidate.Candidate)
+                    .ThenBy(candidate => candidate.Id)
+                    .Select(candidate => new RepriseCandidateViewModel(candidate.Id,
+                        candidate.AwardCategory.CategoryName, candidate.Candidate))
+                    .ToList()
+            }).SingleOrDefaultAsync(cancellationToken);
+        return play?.Candidates;
     }
     private async Task<IActionResult> UpdatePlayStatus(
         Guid id,
@@ -1443,52 +1502,7 @@ public sealed partial class ManagementController(
         await using var transaction = await context.Database.BeginTransactionAsync(cancellationToken);
         try
         {
-            var candidateIds = await context.PlayAwardCategories
-                .AsNoTracking()
-                .Where(candidate => candidate.PlayId == play.Id && candidate.IsPublished)
-                .Select(candidate => candidate.Id)
-                .ToArrayAsync(cancellationToken);
-
-            await context.JuryVotes
-                .Where(vote => candidateIds.Contains(vote.PlayAwardCategoryId) && vote.IsPublished)
-                .ExecuteUpdateAsync(setters => setters
-                    .SetProperty(vote => vote.IsPublished, false)
-                    .SetProperty(vote => vote.IsActive, false)
-                    .SetProperty(vote => vote.UpdatedAt, now)
-                    .SetProperty(vote => vote.UpdatedBy, currentUserId), cancellationToken);
-
-            await context.PlayAwardCategories
-                .Where(candidate => candidate.PlayId == play.Id && candidate.IsPublished)
-                .ExecuteUpdateAsync(setters => setters
-                    .SetProperty(candidate => candidate.IsPublished, false)
-                    .SetProperty(candidate => candidate.IsActive, false)
-                    .SetProperty(candidate => candidate.UpdatedAt, now)
-                    .SetProperty(candidate => candidate.UpdatedBy, currentUserId), cancellationToken);
-
-            await context.JuryAssignedPlays
-                .Where(assignment => assignment.PlayId == play.Id && assignment.IsPublished)
-                .ExecuteUpdateAsync(setters => setters
-                    .SetProperty(assignment => assignment.IsPublished, false)
-                    .SetProperty(assignment => assignment.UpdatedAt, now)
-                    .SetProperty(assignment => assignment.UpdatedBy, currentUserId), cancellationToken);
-
-            await context.JuryGameTicketFees
-                .Where(fee => fee.PlayId == play.Id && fee.IsPublished)
-                .ExecuteUpdateAsync(setters => setters
-                    .SetProperty(fee => fee.IsPublished, false)
-                    .SetProperty(fee => fee.UpdatedAt, now)
-                    .SetProperty(fee => fee.UpdatedBy, currentUserId), cancellationToken);
-
-            await context.Blacklists
-                .Where(blacklist => blacklist.PlayId == play.Id && blacklist.IsPublished)
-                .ExecuteUpdateAsync(setters => setters
-                    .SetProperty(blacklist => blacklist.IsPublished, false), cancellationToken);
-
-            play.IsPublished = false;
-            play.UpdatedAt = now;
-            play.UpdatedBy = currentUserId;
-            await context.SaveChangesAsync(cancellationToken);
-
+            await SoftDeleteAdminPlayAsync(play, now, currentUserId, cancellationToken);
             await transaction.CommitAsync(cancellationToken);
         }
         catch (Exception exception) when (exception is not OperationCanceledException)
@@ -1508,6 +1522,55 @@ public sealed partial class ManagementController(
         TempData["GenericPopup.Message"] = "Oyun başarıyla silindi.";
         return LocalRedirect(normalizedReturnUrl);
     }
+    private async Task SoftDeleteAdminPlayAsync(Play play, DateTime now, Guid? currentUserId, CancellationToken cancellationToken)
+    {
+        var candidateIds = await context.PlayAwardCategories
+            .AsNoTracking()
+            .Where(candidate => candidate.PlayId == play.Id && candidate.IsPublished)
+            .Select(candidate => candidate.Id)
+            .ToArrayAsync(cancellationToken);
+
+        await context.JuryVotes
+            .Where(vote => candidateIds.Contains(vote.PlayAwardCategoryId) && vote.IsPublished)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(vote => vote.IsPublished, false)
+                .SetProperty(vote => vote.IsActive, false)
+                .SetProperty(vote => vote.UpdatedAt, now)
+                .SetProperty(vote => vote.UpdatedBy, currentUserId), cancellationToken);
+
+        await context.PlayAwardCategories
+            .Where(candidate => candidate.PlayId == play.Id && candidate.IsPublished)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(candidate => candidate.IsPublished, false)
+                .SetProperty(candidate => candidate.IsActive, false)
+                .SetProperty(candidate => candidate.UpdatedAt, now)
+                .SetProperty(candidate => candidate.UpdatedBy, currentUserId), cancellationToken);
+
+        await context.JuryAssignedPlays
+            .Where(assignment => assignment.PlayId == play.Id && assignment.IsPublished)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(assignment => assignment.IsPublished, false)
+                .SetProperty(assignment => assignment.UpdatedAt, now)
+                .SetProperty(assignment => assignment.UpdatedBy, currentUserId), cancellationToken);
+
+        await context.JuryGameTicketFees
+            .Where(fee => fee.PlayId == play.Id && fee.IsPublished)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(fee => fee.IsPublished, false)
+                .SetProperty(fee => fee.UpdatedAt, now)
+                .SetProperty(fee => fee.UpdatedBy, currentUserId), cancellationToken);
+
+        await context.Blacklists
+            .Where(blacklist => blacklist.PlayId == play.Id && blacklist.IsPublished)
+            .ExecuteUpdateAsync(setters => setters
+                .SetProperty(blacklist => blacklist.IsPublished, false), cancellationToken);
+
+        play.IsPublished = false;
+        play.UpdatedAt = now;
+        play.UpdatedBy = currentUserId;
+        await context.SaveChangesAsync(cancellationToken);
+    }
+
     [HttpPost("oyunlar/adaylar/tablo")]
     [ValidateAntiForgeryToken]
     public async Task<IActionResult> CandidateTable(
@@ -1586,24 +1649,9 @@ public sealed partial class ManagementController(
             return RedirectToAction(nameof(PlayDetails), new { slug = SlugHelper.Resolve(candidate.Play.Slug, candidate.Play.PlayName) });
         }
 
-        candidate.IsActive = false;
-        candidate.IsPublished = false;
-        candidate.UpdatedAt = TurkeyTime.Now;
-        candidate.UpdatedBy = Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId)
-            ? userId
-            : null;
-        if (candidate.PhotoImageId.HasValue)
-        {
-            var photo = await context.Images.SingleOrDefaultAsync(
-                image => image.Id == candidate.PhotoImageId.Value && image.IsPublished,
-                cancellationToken);
-            if (photo is not null)
-            {
-                photo.IsPublished = false;
-                photo.UpdatedAt = candidate.UpdatedAt;
-                photo.UpdatedBy = candidate.UpdatedBy;
-            }
-        }
+        await MarkCandidateDeletedAsync(candidate,
+            Guid.TryParse(User.FindFirstValue(ClaimTypes.NameIdentifier), out var userId) ? userId : null,
+            cancellationToken);
         try
         {
             await context.SaveChangesAsync(cancellationToken);
@@ -1630,6 +1678,22 @@ public sealed partial class ManagementController(
         TempData["GenericPopup.Type"] = "success";
         TempData["GenericPopup.Message"] = "Aday kaydı silindi.";
         return RedirectToAction(nameof(PlayDetails), new { slug = SlugHelper.Resolve(candidate.Play.Slug, candidate.Play.PlayName) });
+    }
+
+    private async Task MarkCandidateDeletedAsync(PlayAwardCategory candidate, Guid? userId, CancellationToken cancellationToken)
+    {
+        candidate.IsActive = false;
+        candidate.IsPublished = false;
+        candidate.UpdatedAt = TurkeyTime.Now;
+        candidate.UpdatedBy = userId;
+        if (candidate.PhotoImageId is not Guid photoId) return;
+
+        var photo = await context.Images.SingleOrDefaultAsync(image => image.Id == photoId && image.IsPublished,
+            cancellationToken);
+        if (photo is null) return;
+        photo.IsPublished = false;
+        photo.UpdatedAt = candidate.UpdatedAt;
+        photo.UpdatedBy = userId;
     }
 
     [HttpGet("adaylar/{id:guid}")]

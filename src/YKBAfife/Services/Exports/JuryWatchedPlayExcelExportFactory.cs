@@ -15,12 +15,14 @@ public static class JuryWatchedPlayExcelExportFactory
         Columns =
         [
             new ExcelExportColumn { Header = "Oyun Adı", Width = 42 },
-            new ExcelExportColumn { Header = "İzlenme Tarihi", Width = 22 }
+            new ExcelExportColumn { Header = "İzlenme Tarihi", Width = 22 },
+            new ExcelExportColumn { Header = "Grup oyunu mu?", Width = 18 }
         ],
         Rows = report.Rows.Select(row => (IReadOnlyList<ExcelExportCell>)
         [
             new ExcelExportCell { Value = row.PlayName },
-            new ExcelExportCell { Value = row.WatchedAt?.ToString("dd.MM.yyyy") ?? "-" }
+            new ExcelExportCell { Value = row.WatchedAt?.ToString("dd.MM.yyyy") ?? "-" },
+            new ExcelExportCell { Value = row.IsGroupPlay ? "Evet" : "Hayır" }
         ]).ToArray(),
         FooterLines = [$"Toplam kayıt sayısı: {report.Rows.Count}"]
     };

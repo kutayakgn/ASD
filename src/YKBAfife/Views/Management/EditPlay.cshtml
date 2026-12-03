@@ -14,6 +14,7 @@
 
     <form asp-action="EditPlay" asp-route-slug="@Model.Slug" method="post"
           class="add-jury-form add-play-form" novalidate
+          data-reprise-review-required="@(ViewData["RepriseReviewRequired"] is true ? "true" : null)"
           data-add-play-form data-confirm-message="Oyunu güncellemek istediğinize emin misiniz?"
           data-similarity-check-url="@Url.Action("CheckPlaySimilarity", "Management")">
         @Html.AntiForgeryToken()

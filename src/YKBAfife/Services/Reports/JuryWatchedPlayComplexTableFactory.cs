@@ -44,7 +44,14 @@ public static class JuryWatchedPlayComplexTableFactory
                     {
                         Title = "Oyun Adı",
                         Key = JuryWatchedPlaySortColumns.PlayName,
-                        ColWidth = 100
+                        ColWidth = 65
+                    },
+                    new ComplexTableColumnViewModel
+                    {
+                        Title = "Grup oyunu mu?",
+                        Key = "isGroupPlay",
+                        IsSortable = false,
+                        ColWidth = 35
                     }
                 ],
                 Rows = report.Rows.Select(row =>
@@ -59,7 +66,11 @@ public static class JuryWatchedPlayComplexTableFactory
                         Link = detailsUrl,
                         NavigationUrl = detailsUrl,
                         NavigationAccessibleLabel = $"{row.PlayName} oyun detayına git",
-                        Cells = [new ComplexTableCellViewModel { Content = row.PlayName }]
+                        Cells =
+                        [
+                            new() { Content = row.PlayName },
+                            new() { Content = row.IsGroupPlay ? "Evet" : "Hayır" }
+                        ]
                     };
                 }).ToArray()
             }

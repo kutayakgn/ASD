@@ -56,6 +56,17 @@
     text-underline-offset: 2px;
 }
 
+.generic-popup-message:has(.reprise-candidate-list) {
+    white-space: normal;
+}
+
+.reprise-candidate-list {
+    margin: 12px 0 0;
+    padding-inline-start: 24px;
+    text-align: start;
+    list-style: disc;
+}
+
 .generic-popup-message a:hover,
 .generic-popup-message a:focus-visible {
     color: #918150;

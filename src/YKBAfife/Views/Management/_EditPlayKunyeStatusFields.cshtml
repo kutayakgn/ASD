@@ -1,5 +1,34 @@
 @model YKBAfife.Models.ViewModels.EditPlayViewModel
 
+@if (Model.PreviousProductionVersion.HasValue)
+{
+    <input type="hidden" name="ConfirmedRepriseCandidateSet" value="" data-reprise-candidates="@Model.RepriseCandidateSet" />
+    @if (Model.RepriseCandidates is { } candidates)
+    {
+        <template data-reprise-warning>
+            @if (candidates.Count > 0)
+            {
+                <span>Röprizi Evet değerine çekiyorsunuz. Onayladığınızda aşağıdaki adaylar silinecektir.</span>
+                <ul class="reprise-candidate-list">
+                    @foreach (var candidate in candidates)
+                    {
+                        <li><strong>@candidate.CandidateName</strong> — @candidate.CategoryName</li>
+                    }
+                </ul>
+            }
+            else
+            {
+                <span>Röprizi Evet değerine çekiyorsunuz. Bu durumda sahne, kostüm, müzik, ışık ve hareket tasarımı kategorilerinde yeni aday ekleyemezsiniz.</span>
+            }
+        </template>
+    }
+    <fieldset class="add-candidate-status">
+        <legend>Röpriz</legend>
+        <label><input asp-for="PreviousProductionVersion" id="reprise-yes" type="radio" value="true" /> Evet</label>
+        <label><input asp-for="PreviousProductionVersion" id="reprise-no" type="radio" value="false" /> Hayır</label>
+    </fieldset>
+}
+
 <fieldset class="add-candidate-status" data-jury-voting-status-fieldset>
     <legend>Jüri Oylama Sitesi Statü</legend>
     <label>

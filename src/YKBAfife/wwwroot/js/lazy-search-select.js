@@ -57,6 +57,10 @@
         };
 
         const load = () => {
+            if (!endpoint) {
+                render();
+                return;
+            }
             if (loadPromise) return loadPromise;
             status.hidden = false;
             status.textContent = "Seçenekler yükleniyor...";
@@ -89,6 +93,19 @@
         };
 
         trigger.addEventListener("click", () => panel.hidden ? open() : close());
+        if (!endpoint) {
+            control.addEventListener("lazy-select:options", ({ detail }) => {
+                close();
+                options = detail.options;
+                const selected = options.find(option => option.value === detail.value);
+                hiddenInput.value = selected?.value ?? "";
+                display.textContent = selected?.text ?? control.dataset.placeholder;
+                trigger.classList.toggle("is-placeholder", !selected);
+                trigger.disabled = detail.disabled;
+                trigger.setAttribute("aria-disabled", String(detail.disabled));
+                search.value = "";
+            });
+        }
         search.addEventListener("input", render);
         clearSearch?.addEventListener("click", () => {
             search.value = "";

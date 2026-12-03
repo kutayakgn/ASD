@@ -38,8 +38,17 @@ public sealed class EditPlayViewModel : PlayFormViewModel
     public bool RecordType { get; set; }
     public bool JuriOylamaStatus { get; set; }
     public bool KunyeGirisStatus { get; set; }
+    public bool? PreviousProductionVersion { get; set; }
+    [Microsoft.AspNetCore.Mvc.ModelBinding.BindNever]
+    public IReadOnlyList<RepriseCandidateViewModel>? RepriseCandidates { get; set; }
+    public string? RepriseCandidateSet => RepriseCandidates is null ? null :
+        Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(
+            System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(RepriseCandidates)));
+    public string? ConfirmedRepriseCandidateSet { get; set; }
     public string RecordTypeDisplay => RecordType ? "Admin Giriş" : "Künye Giriş";
 }
+public sealed record RepriseCandidateViewModel(Guid Id, string CategoryName, string CandidateName);
+
 public sealed class AddPlayJuryGroupViewModel
 {
     public string Key { get; init; } = string.Empty;

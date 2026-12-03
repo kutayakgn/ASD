@@ -1,0 +1,39 @@
+@using YKBAfife.Models.Components
+@model IReadOnlyList<YKBAfife.Models.ViewModels.MergePlayOption>
+
+<div class="play-filter-backdrop" data-merge-backdrop hidden></div>
+<aside id="play-merge-panel" class="play-filter-panel play-merge-panel" role="dialog"
+       aria-modal="true" aria-labelledby="play-merge-title" aria-hidden="true" inert>
+    <header class="play-filter-header">
+        <h2 id="play-merge-title">Oyunları Birleştir</h2>
+        <button type="button" class="play-filter-close" data-merge-close aria-label="Kapat"><span aria-hidden="true"></span></button>
+    </header>
+    <form asp-controller="Management" asp-action="MergePlays" method="post" class="play-filter-form">
+        <div class="play-filter-content play-merge-content">
+            @foreach (var source in new[] { true, false })
+            {
+                var side = source ? "source" : "target";
+                <section class="play-merge-section" data-merge-side="@side">
+                    <h3>@(source ? "Kaynak Oyun" : "Hedef Oyun")</h3>
+                    <p>@(source ? "Verileri aktarmak istediğiniz kaynak oyunu seçin." : "Verileri birleştirmek istediğiniz hedef oyunu seçin.")</p>
+                    @await Html.PartialAsync("_LazySearchSelect", new LazySearchSelectViewModel {
+                        Id = $"{side}-play-name", Label = source ? "Admin Girişli Oyun" : "Künye Girişli Oyun",
+                        Placeholder = "Oyun Seçin", SearchPlaceholder = "Oyun Ara"
+                    })
+                    @await Html.PartialAsync("_LazySearchSelect", new LazySearchSelectViewModel {
+                        Id = $"{side}-theater", InputName = $"{side}PlayId", Label = "Tiyatro Adı",
+                        Placeholder = "Tiyatro Seçin", SearchPlaceholder = "Tiyatro Ara", IsDisabled = true
+                    })
+                </section>
+            }
+            <div class="play-merge-notice">
+                <img src="~/icons/yellow-info-circle-filled.svg" alt="" />
+                <span>Bu işlem sonrasında Admin Girişli kaynak oyun, tüm verileriyle birlikte sistemden silinecektir. Lütfen onay vermeden önce kaynak ve hedef oyun bilgilerinin doğruluğunu kontrol ediniz.</span>
+            </div>
+        </div>
+        <footer class="play-filter-footer">
+            <button type="submit" class="play-filter-apply" disabled>Oyun Verilerini Birleştir</button>
+        </footer>
+    </form>
+    <script type="application/json" data-merge-options>@Json.Serialize(Model)</script>
+</aside>

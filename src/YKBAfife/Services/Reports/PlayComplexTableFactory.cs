@@ -102,6 +102,7 @@ public static class PlayComplexTableFactory
                             Icon="/icons/filter.svg",
                             CssClass = activeFilterCount > 0 ? "is-active bordered" : "bordered"
                         },
+                        new() { Text = "Oyunları Birleştir", Icon = "/icons/sync.svg", IsButton = true, PanelTarget = "play-merge-panel", CssClass = "bordered" },
                         new() { Text = "Oyun Ekle", Icon = "/icons/plus.svg", Link = "/oyunlar/ekle" }
                     ]
                 }

@@ -722,3 +722,38 @@ body.play-filter-open {
         color: #646464;
         background: #f5f5f5;
     }
+.play-filter-panel.play-merge-panel {
+    width: min(100%, 624px);
+    min-width: 0;
+    max-width: 100%;
+}
+
+.play-merge-content .play-merge-section {
+    display: grid;
+    gap: 12px;
+}
+
+.play-merge-section + .play-merge-section {
+    border-top: 1px solid #e8e5dd;
+    padding-top: 24px;
+}
+
+.play-merge-section h3, .play-merge-section p {
+    margin: 0;
+    line-height: 1.45;
+}
+
+.play-merge-section h3 { font-size: 16px; font-weight: 600; }
+.play-merge-section p, .play-merge-notice { font-size: 14px; }
+.play-merge-confirm-note { display: block; margin-top: 24px; }
+.play-merge-panel .play-filter-apply:disabled { opacity: .5; cursor: default; }
+
+.play-merge-notice {
+    display: flex;
+    align-items: flex-start;
+    gap: 10px;
+    background: #fff7df;
+    padding: 16px;
+}
+
+.play-merge-notice img { width: 18px; height: 18px; }

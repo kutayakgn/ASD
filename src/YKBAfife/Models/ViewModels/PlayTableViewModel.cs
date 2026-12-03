@@ -4,11 +4,14 @@ namespace YKBAfife.Models.ViewModels;
 
 public sealed class PlaysDashboardViewModel
 {
+    public IReadOnlyList<MergePlayOption> MergeOptions { get; init; } = [];
     public required ComplexTableViewModel PlaysTable { get; init; }
     public bool? JuryVotingStatus { get; init; }
     public bool? KunyeGirisStatus { get; init; }
     public bool? RecordType { get; init; }
 }
+
+public sealed record MergePlayOption(Guid Id, string PlayName, string TheaterName, bool RecordType);
 
 public sealed class PlayTableQuery
 {

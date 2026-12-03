@@ -112,6 +112,8 @@ public sealed class JuryWatchedPlayReportService(AfifeContext context) : IJuryWa
                 PlayId = group.Key.PlayId,
                 PlayName = group.Key.PlayName,
                 Slug = group.Key.Slug,
+                IsGroupPlay = context.JuryAssignedPlays.Any(assignment =>
+                    assignment.IsPublished && assignment.JuryId == query.JuryId && assignment.PlayId == group.Key.PlayId),
                 WatchedAt = group.Max(item => item.WatchedAt)
             });
 

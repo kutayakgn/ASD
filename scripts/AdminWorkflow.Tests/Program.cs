@@ -165,6 +165,7 @@ try
 
     Check((await Hashes())[otherId] == "opaque-existing-unsupported-hash", "Unrecognized historical hashes remain untouched.");
     await TestBulkReset(client);
+    await TestPlayMerge(client);
     await PreviousProductionHttpScenarios.RunAsync(client, options, Antiforgery, Check);
     await GroupManagementHttpScenarios.RunAsync(client, options, Antiforgery, Check);
     await ImageUploadHttpScenarios.RunAsync(client, options, Antiforgery, Check);
@@ -482,6 +483,54 @@ async Task<string> SessionDatabaseSnapshot() => JsonSerializer.Serialize(new
     JuryLogs = await context.JuryLogs.AsNoTracking().CountAsync(),
     Keys = await context.SharedAdminDataProtectionKeys.AsNoTracking().OrderBy(key => key.Id).ToArrayAsync()
 });
+
+async Task TestPlayMerge(HttpClient client)
+{
+    Play NewPlay(bool admin) => new()
+    {
+        Id = Guid.NewGuid(), PlayName = "Merge workflow", TheaterName = admin ? "Source theatre" : "Target theatre",
+        Slug = "merge-" + Guid.NewGuid().ToString("N"), StatusCode = admin ? 2 : 1,
+        CreatedAt = DateTime.UtcNow, RecordType = admin, IsPublished = true
+    };
+    var source = NewPlay(true);
+    var target = NewPlay(false);
+    context.Plays.AddRange(source, target);
+    await context.SaveChangesAsync();
+    JuryGameTicketFee Fee(Play play, Guid user, decimal amount, bool published = true) => new()
+    {
+        Id = Guid.NewGuid(), PlayId = play.Id, UserId = user, TicketFee = amount,
+        CreatedAt = DateTime.UtcNow, IsPublished = published
+    };
+    var transferred = Fee(source, juryId, 110);
+    var duplicate = Fee(source, otherId, 120);
+    var retained = Fee(target, otherId, 0);
+    var historical = Fee(target, juryId, 90, false);
+    context.JuryGameTicketFees.AddRange(transferred, duplicate, retained, historical);
+    await context.SaveChangesAsync();
+    var token = Antiforgery(await Get(client, "oyunlar"));
+    async Task Merge(Guid from, Guid to)
+    {
+        using var response = await client.PostAsync("oyunlar/birlestir", new FormUrlEncodedContent(new Dictionary<string,string>
+        {
+            ["__RequestVerificationToken"] = token, ["sourcePlayId"] = from.ToString(), ["targetPlayId"] = to.ToString()
+        }));
+        response.EnsureSuccessStatusCode();
+    }
+    await Merge(target.Id, source.Id);
+    Check(await context.Plays.AnyAsync(p => p.Id == source.Id) &&
+        await context.JuryGameTicketFees.AnyAsync(f => f.Id == transferred.Id && f.PlayId == source.Id),
+        "Reversing the merge direction leaves source plays and fees intact.");
+    await Merge(source.Id, target.Id);
+    await Merge(source.Id, target.Id);
+    var fees = await context.JuryGameTicketFees.AsNoTracking()
+        .Where(f => f.PlayId == source.Id || f.PlayId == target.Id).ToDictionaryAsync(f => f.Id);
+    Check(fees.Count == 4 && fees[transferred.Id].IsPublished && fees[transferred.Id].PlayId == target.Id &&
+        fees[transferred.Id].UserId == juryId && fees[transferred.Id].TicketFee == 110 &&
+        !fees[duplicate.Id].IsPublished && fees[retained.Id].IsPublished && fees[retained.Id].TicketFee == 0 &&
+        !fees[historical.Id].IsPublished, "Merge transfers missing fees, preserves target fees and history, and tolerates retries.");
+    Check(await context.Plays.IgnoreQueryFilters().AnyAsync(p => p.Id == source.Id && !p.IsPublished) &&
+        await context.Plays.AnyAsync(p => p.Id == target.Id), "Only the source play is soft-deleted.");
+}
 
 async Task TestBulkReset(HttpClient client)
 {

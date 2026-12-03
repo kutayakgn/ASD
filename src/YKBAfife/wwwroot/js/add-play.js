@@ -191,6 +191,12 @@
     let isCheckingSimilarity = false;
     let isReadyToSubmit = false;
 
+    const repriseYes = form.querySelector("#reprise-yes");
+    const repriseNo = form.querySelector("#reprise-no");
+    const repriseConfirmation = form.querySelector("[data-reprise-candidates]");
+
+    const needsRepriseConfirmation = () => repriseYes?.checked && repriseConfirmation?.dataset.repriseCandidates;
+
     const buildSimilarityMessage = (matches) => {
         const content = document.createDocumentFragment();
         content.append("Kaydetmek istediğiniz oyun ile benzer oyun adı ve tiyatro adına sahip başka bir oyun var.\n");
@@ -218,6 +224,7 @@
         event.preventDefault();
         event.stopImmediatePropagation();
         if (isCheckingSimilarity) return;
+        const requestedReprise = needsRepriseConfirmation();
 
         const messages = [];
         const playName = form.querySelector('[name="PlayName"]')?.value.trim() ?? "";
@@ -260,6 +267,7 @@
                 headers: { "X-Requested-With": "XMLHttpRequest" }
             });
             const result = await response.json().catch(() => ({}));
+            if (requestedReprise && !repriseYes.checked) return;
             if (!response.ok) {
                 throw new Error(result.message || "Benzer oyun kontrolü tamamlanamadı.");
             }
@@ -271,7 +279,27 @@
             }
 
             const matches = Array.isArray(result.matches) ? result.matches : [];
-            if (result.status === "similar" && matches.length > 0) {
+            const hasSimilarPlays = result.status === "similar" && matches.length > 0;
+            if (needsRepriseConfirmation()) {
+                const warning = form.querySelector("[data-reprise-warning]").content.cloneNode(true);
+                if (hasSimilarPlays) warning.append(document.createElement("br"), buildSimilarityMessage(matches));
+                repriseNo.checked = true;
+                window.genericPopup.show({
+                    type: "question",
+                    messageContent: warning,
+                    confirmText: "Kabul ediyorum",
+                    cancelText: "Vazgeç",
+                    showCancel: true,
+                    returnFocus: submitter || repriseYes,
+                    onConfirm: () => {
+                        repriseYes.checked = true;
+                        repriseConfirmation.value = repriseConfirmation.dataset.repriseCandidates;
+                        submitAfterConfirmation(submitter, hasSimilarPlays);
+                    }
+                });
+                return;
+            }
+            if (hasSimilarPlays) {
                 window.genericPopup?.show({
                     type: "question",
                     messageContent: buildSimilarityMessage(matches),
@@ -304,6 +332,8 @@
             }
         }
     });
+
+    if (form.dataset.repriseReviewRequired === "true") form.requestSubmit();
 
     groups.forEach(syncGroupState);
     renderJurySelection();

@@ -77,7 +77,7 @@ public sealed class AdminActionAuditLogger(
         return action switch
         {
             "AddJury" or "EditJury" or "DeleteJury" => "Users",
-            "AddPlay" or "EditPlay" or "DeletePlay" or "UpdateJuryVotingStatus" or "UpdateKunyeGirisStatus" => "Plays",
+            "AddPlay" or "EditPlay" or "DeletePlay" or "MergePlays" or "UpdateJuryVotingStatus" or "UpdateKunyeGirisStatus" => "Plays",
             "AddCandidate" or "EditCandidate" or "DeleteCandidate" or "UpdateCandidateStatus" => "PlayAwardCategories",
             "ResetJuryVote" or "ResetJuryVotes" => "JuryVotes",
             "UpdateTicketFee" => "JuryGameTicketFees",

@@ -97,8 +97,10 @@ internal static class PreviousProductionHttpScenarios
                 candidate.Candidate == "Edited normal HTTP stage person"),
                 "A forged edit PlayId cannot move a normal technical candidate into the previous-production Play.");
 
-        await db.Forms.Where(form => form.Id == normal.Id)
-            .ExecuteUpdateAsync(update => update.SetProperty(form => form.PreviousProductionVersion, true));
+        await SaveReprise(nullPlay, true);
+        normalPlay = await SaveReprise(normalPlay, true);
+        check(CategoryChoices(await Page(normalPlay)).SequenceEqual(CategoryChoices(previousHtml)),
+            "A play edited to reprise offers the same categories as an existing reprise play.");
         var retired = await db.PlayAwardCategories.IgnoreQueryFilters().AsNoTracking().SingleAsync(candidate => candidate.Id == technical.Id);
         check(!retired.IsPublished && !retired.IsActive && !retired.IsCurrent,
             "The source transition retires the technical candidate before a stale edit URL is submitted.");
@@ -115,6 +117,69 @@ internal static class PreviousProductionHttpScenarios
             check(response.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.BadRequest && await CandidateSnapshot() == retiredSnapshot,
                 "A stale forbidden status toggle cannot reactivate the retired candidate.");
         check(await ExcludedFieldsAreNull(normal.Id), "Stale candidate mutations leave the previous-production Form's six excluded fields NULL.");
+
+        normalPlay = await SaveReprise(normalPlay, false);
+        check(CategoryChoices(await Page(normalPlay)).SequenceEqual(Enumerable.Range(1003, 9)),
+            "Switching reprise off restores the full set of manual candidate categories.");
+        foreach (var category in Enumerable.Range(1007, 5))
+        {
+            var name = $"Technical candidate after reprise {category}";
+            using var added = await Add(normalPlay, normalPlay.Id, category, name);
+            check(added.IsSuccessStatusCode && await db.PlayAwardCategories.AsNoTracking().AnyAsync(candidate =>
+                candidate.PlayId == normalPlay.Id && candidate.AwardCategoryCode == category &&
+                candidate.Candidate == name && candidate.IsPublished && candidate.IsCurrent),
+                $"Category {category} accepts a new candidate after switching reprise off.");
+        }
+
+        async Task<Play> SaveReprise(Play play, bool value)
+        {
+            var path = $"oyunlar/{play.Slug}/duzenle";
+            var editHtml = await client.GetStringAsync(path);
+            var selected = Regex.Matches(editHtml, @"<input\b[^>]*>")
+                .Select(match => match.Value).Single(tag =>
+                    tag.Contains("name=\"PreviousProductionVersion\"") && tag.Contains("checked"));
+            check(selected.Contains($"value=\"{(!value).ToString().ToLowerInvariant()}\""),
+                "Edit Play preselects the saved reprise value.");
+            var fields = new Dictionary<string, string>
+            {
+                ["__RequestVerificationToken"] = antiforgery(editHtml), ["Id"] = play.Id.ToString(),
+                ["PlayName"] = play.PlayName, ["TheaterName"] = play.TheaterName,
+                ["StatusCode"] = play.StatusCode.ToString(CultureInfo.InvariantCulture),
+                ["JuriOylamaStatus"] = play.JuriOylamaStatus.ToString(), ["KunyeGirisStatus"] = play.KunyeGirisStatus.ToString(),
+                ["PreviousProductionVersion"] = value.ToString(), ["ConfirmSimilarPlay"] = "true", ["ReturnUrl"] = "/oyunlar"
+            };
+            if (value)
+            {
+                var candidateSet = Regex.Match(editHtml, "data-reprise-candidates=\"([A-F0-9]{64})\"").Groups[1].Value;
+                check(candidateSet.Length > 0, "Both reprise warnings carry a confirmation value.");
+                var warning = WebUtility.HtmlDecode(Regex.Match(editHtml,
+                    @"<template data-reprise-warning>(.*?)</template>", RegexOptions.Singleline).Groups[1].Value);
+                if (play.Id == nullPlay.Id)
+                    check(warning.Contains("yeni aday ekleyemezsiniz") && !warning.Contains("<li>"),
+                        "A play without technical candidates explains the restriction without listing deletions.");
+                else
+                    check(warning.Contains("Edited normal HTTP stage person") && warning.Contains("<li>"),
+                        "The warning lists the actual candidate affected by this change.");
+                var before = await CandidateSnapshot();
+                foreach (var invalidConsent in new[] { "", "outdated" })
+                {
+                    fields["ConfirmedRepriseCandidateSet"] = invalidConsent;
+                    using var blocked = await client.PostAsync(path, new FormUrlEncodedContent(fields));
+                    check(blocked.IsSuccessStatusCode && await CandidateSnapshot() == before &&
+                        await db.Forms.AsNoTracking().AnyAsync(form => form.Id == play.SourceFormId && !form.PreviousProductionVersion),
+                        "Missing or stale consent preserves the candidates and the saved reprise flag.");
+                }
+                fields["ConfirmedRepriseCandidateSet"] = candidateSet;
+            }
+            using var response = await client.PostAsync(path, new FormUrlEncodedContent(fields));
+            check(response.IsSuccessStatusCode && await db.Forms.AsNoTracking().AnyAsync(form =>
+                form.Id == play.SourceFormId && form.PreviousProductionVersion == value),
+                "Saving Edit Play persists the requested reprise value to the linked Form.");
+            var saved = await db.Plays.AsNoTracking().SingleAsync(item => item.Id == play.Id);
+            check(response.RequestMessage?.RequestUri?.AbsolutePath == "/oyunlar/" + saved.Slug,
+                "The confirmed save returns directly to the updated play details.");
+            return saved;
+        }
 
         async Task<string> Page(Play play)
         {
