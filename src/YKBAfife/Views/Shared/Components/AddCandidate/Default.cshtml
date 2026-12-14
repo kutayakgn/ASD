@@ -16,7 +16,8 @@
         <fieldset class="add-candidate-mode-group">
             <legend class="visually-hidden">Aday işlem türü</legend>
             <label class="add-candidate-mode"><input type="radio" asp-for="Input.Mode" value="new" checked /><span>Yeni Aday</span></label>
-            <label class="add-candidate-mode"><input type="radio" asp-for="Input.Mode" value="change" /><span>Aday/Rol Değişimi</span></label>
+            <label class="add-candidate-mode"><input type="radio" asp-for="Input.Mode" id="candidate-mode-change" value="change" /><span>Aday/Rol Değişimi</span></label>
+            <label class="add-candidate-mode"><input type="radio" asp-for="Input.Mode" id="candidate-mode-cast" value="cast" /><span>Cast Aday</span></label>
         </fieldset>
 
         <div class="add-candidate-grid">
@@ -82,7 +83,7 @@
             </div>
 
             <div class="add-candidate-field" data-candidate-replacement-field hidden>
-                <label asp-for="Input.ReplacedCandidateId">Değişimi Yapılacak Aday/Rol</label>
+                <label asp-for="Input.ReplacedCandidateId" data-candidate-replacement-label>Değişimi Yapılacak Aday/Rol</label>
                 <div class="add-candidate-select" data-candidate-select data-candidate-replacement-select>
                     <input asp-for="Input.ReplacedCandidateId" type="hidden" data-candidate-select-value data-candidate-replacement />
                     <button type="button"
@@ -104,6 +105,7 @@
                                     data-value="@candidate.Id"
                                     data-label="@candidate.DisplayName"
                                     data-category-code="@candidate.CategoryCode"
+                                    data-can-add-cast="@candidate.CanAddCast.ToString().ToLowerInvariant()"
                                     data-role="@candidate.Role"
                                     data-role-code="@candidate.RoleCode">@candidate.DisplayName</button>
                         }

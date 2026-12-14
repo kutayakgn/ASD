@@ -39,6 +39,8 @@ public sealed class CandidateTableRowViewModel
     public string Role { get; init; } = string.Empty;
     public bool IsCurrent { get; init; }
     public int RoleCandidateCount { get; init; }
+    public string? CastState { get; init; }
+    public string ReplacementState => CastState ?? (RoleCandidateCount <= 1 ? "-" : IsCurrent ? "Yeni Aday" : "Eski Aday");
     public DateTime? CreatedAt { get; init; }
     public bool IsActive { get; init; }
 }

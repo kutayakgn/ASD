@@ -515,6 +515,8 @@ img[src*="/icons/"] {
 }
 
 .add-candidate-mode-group {
+    flex-wrap: wrap;
+    row-gap: 12px;
     margin-bottom: 16px;
 }
 
@@ -1271,6 +1273,7 @@ body.has-photo-preview {
 
     .add-candidate-select-menu[hidden],
     .add-candidate-select-option[hidden],
+    .add-candidate-field[hidden],
     .add-candidate-photo-field[hidden] {
         display: none !important;
     }

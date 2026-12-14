@@ -757,3 +757,35 @@ body.play-filter-open {
 }
 
 .play-merge-notice img { width: 18px; height: 18px; }
+
+.play-merge-content .play-merge-section {
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+}
+
+.play-merge-section .lazy-search-select-trigger {
+    min-width: 0;
+}
+
+    .play-merge-section .lazy-search-select-trigger [data-lazy-select-display] {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+    }
+
+    .play-merge-section .lazy-search-select-trigger img {
+        flex-shrink: 0;
+    }
+
+.play-merge-section .lazy-search-select-options {
+    overflow-x: hidden;
+}
+
+.play-merge-section .lazy-search-select-option {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+ 

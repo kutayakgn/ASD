@@ -28,6 +28,34 @@ public static class CandidateCategoryPolicy
             !candidate.Play.SourceForm.PreviousProductionVersion ||
             !PreviousProductionVersionExcludedCodes.Contains(candidate.AwardCategoryCode));
 
+    // Count current slots even when temporarily inactive, so reactivation cannot create a third player.
+    public static bool CanAddCast(int categoryCode, int roleCode, string? role, bool isActive, int currentCount) =>
+        SupportsRoleAndPhoto(categoryCode) && roleCode > 0 && !string.IsNullOrWhiteSpace(role) &&
+        isActive && currentCount == 1;
+
+    // The additional player gets a later Form slot. Replacing either player keeps that slot.
+    public static IQueryable<CastMember> CastMembers(this IQueryable<PlayAwardCategory> candidates) =>
+        from candidate in candidates
+        where candidate.IsPublished && candidate.IsCurrent && candidate.RoleCode > 0 &&
+              candidate.AwardCategoryCode >= BestActressCategoryCode &&
+              candidate.AwardCategoryCode <= BestSupportingActorCategoryCode
+        join partner in candidates
+            on new { candidate.PlayId, candidate.AwardCategoryCode, candidate.RoleCode }
+            equals new { partner.PlayId, partner.AwardCategoryCode, partner.RoleCode }
+        where partner.Id != candidate.Id && partner.IsPublished && partner.IsCurrent
+        select new CastMember
+        {
+            CandidateId = candidate.Id,
+            State = candidate.SourceFormCandidateOrder < partner.SourceFormCandidateOrder ? "Castlı Oyuncu" :
+                candidate.SourceFormCandidateOrder > partner.SourceFormCandidateOrder ? "Cast Aday (Yedek)" : "Cast Aday"
+        };
+
+    public sealed class CastMember
+    {
+        public Guid CandidateId { get; init; }
+        public required string State { get; init; }
+    }
+
     public static bool SupportsRoleAndPhoto(int categoryCode) =>
         categoryCode is BestActressCategoryCode or
             BestActorCategoryCode or

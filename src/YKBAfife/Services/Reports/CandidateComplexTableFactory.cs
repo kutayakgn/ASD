@@ -66,7 +66,7 @@ public static class CandidateComplexTableFactory
                         ColWidth = 19
                     },
                     new() { Title = "Rol Adı", Key = CandidateSortColumns.Role, ColWidth = 15 },
-                    new() { Title = "Rol Değişimi", Key = CandidateSortColumns.Replacement, ColWidth = 15 },
+                    new() { Title = "Rol Değişimi / Cast", Key = CandidateSortColumns.Replacement, ColWidth = 15 },
                     new() { Title = "Eklenme Tarihi", Key = CandidateSortColumns.CreatedAt, ColWidth = 16 },
                     new() { Title = "Statü", Key = CandidateSortColumns.Status, ColWidth = 12, CssClass = "candidate-status-column" }
                 ],
@@ -83,7 +83,6 @@ public static class CandidateComplexTableFactory
     private static ComplexTableRowViewModel CreateRow(CandidateTableRowViewModel row)
     {
         var detailsUrl = $"/adaylar/{row.Id:D}";
-        var replacement = row.RoleCandidateCount <= 1 ? "-" : row.IsCurrent ? "Yeni Aday" : "Eski Aday";
         var isSystemManaged = CandidateCategoryPolicy.IsSystemManaged(row.CategoryCode);
         return new ComplexTableRowViewModel
         {
@@ -103,7 +102,7 @@ public static class CandidateComplexTableFactory
                         and <= CandidateCategoryPolicy.BestSupportingActorCategoryCode &&
                     !string.IsNullOrWhiteSpace(row.Role) ? row.Role : "-",
                     detailsUrl),
-                LinkCell(replacement, detailsUrl),
+                LinkCell(row.ReplacementState, detailsUrl),
                 LinkCell(row.CreatedAt?.ToString("dd.MM.yyyy HH:mm", CultureInfo.CurrentCulture) ?? "-", detailsUrl),
                 new()
                 {

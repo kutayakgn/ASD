@@ -271,8 +271,7 @@ namespace YkbAfife.Business.Service.JuryVoting
                     {
                         playAwardCategory.PlayId,
                         playAwardCategory.AwardCategoryCode,
-                        playAwardCategory.RoleCode,
-                        Role = (playAwardCategory.Role ?? string.Empty).Trim()
+                        playAwardCategory.RoleCode
                     })
                 .Distinct()
                 .GroupBy(x => x.PlayId)
@@ -288,8 +287,7 @@ namespace YkbAfife.Business.Service.JuryVoting
                 {
                     playAwardCategory.PlayId,
                     playAwardCategory.AwardCategoryCode,
-                    playAwardCategory.RoleCode,
-                    Role = (playAwardCategory.Role ?? string.Empty).Trim()
+                    playAwardCategory.RoleCode
                 })
                 .Distinct()
                 .GroupBy(playAwardCategory => playAwardCategory.PlayId)
@@ -573,15 +571,16 @@ namespace YkbAfife.Business.Service.JuryVoting
                     })
                     .ToListAsync()
                 : [];
+            // Match the database voting key. Role is editable display text, even on a shared cast card.
             var awardCategories = awardCategoryRows
                 .GroupBy(x => new
                 {
                     x.AwardCategoryCode,
-                    x.RoleCode,
-                    Role = x.Role.Trim()
+                    x.RoleCode
                 })
                 .Select(group =>
                 {
+                    var hasCast = group.Count(x => x.IsCurrent) > 1;
                     var candidates = group
                         .OrderByDescending(x => x.JuryVoteId.HasValue)
                         .ThenByDescending(x => x.IsCurrent)
@@ -592,7 +591,7 @@ namespace YkbAfife.Business.Service.JuryVoting
                             Candidate = group.Count() > 1
                                 ? string.Concat(
                                     x.Candidate,
-                                    x.IsCurrent ? " / Yeni Oyuncu" : " / Eski Oyuncu")
+                                    !x.IsCurrent ? " / Eski Oyuncu" : hasCast ? " / Cast Oyuncusu" : " / Yeni Oyuncu")
                                 : x.Candidate,
                             PlayCategoryPhoto = BuildMediaUrl(x.PhotoImageId),
                             JuryVoteId = x.JuryVoteId,
@@ -603,11 +602,11 @@ namespace YkbAfife.Business.Service.JuryVoting
                     var votedCandidate = candidates.SingleOrDefault(x =>
                         x.JuryVoteId.HasValue &&
                         x.Score is >= 1 and <= 10);
-                    // Tek adaylı kartta seçim nettir. Birden fazla eski/yeni aday varsa
+                    // Tek adaylı kartta seçim nettir. Cast veya rol değişimi varsa
                     // jüri seçmeden hiçbir aday otomatik seçilmez.
                     var selectedCandidate = votedCandidate ??
                         (candidates.Count == 1 ? candidates[0] : null);
-                    var firstRow = group.First();
+                    var firstRow = group.FirstOrDefault(x => x.IsCurrent) ?? group.First();
                     return new JuryVotingPlayAwardCategoryScoreViewModel
                     {
                         CategoryName = firstRow.CategoryName,
@@ -875,10 +874,7 @@ namespace YkbAfife.Business.Service.JuryVoting
                     {
                         x.Id,
                         x.AwardCategoryCode,
-                        x.RoleCode,
-                        Role = (x.Role ?? string.Empty).Trim(),
-                        x.Candidate,
-                        x.IsCurrent
+                        x.RoleCode
                     })
                     .ToListAsync();
                 var categoryIds = categoryRows.Select(x => x.Id).ToList();
@@ -923,18 +919,13 @@ namespace YkbAfife.Business.Service.JuryVoting
                         });
                 }
                 var groups = categoryRows
-                    .GroupBy(x => new
-                    {
-                        x.AwardCategoryCode,
-                        x.RoleCode,
-                        x.Role
-                    })
-                    .ToList();
+                    .GroupBy(x => new { x.AwardCategoryCode, x.RoleCode })
+                    .ToDictionary(group => group.Key, group => group.Select(x => x.Id).ToHashSet());
                 if (candidateVotingAllowed)
                 {
                     foreach (var group in groups)
                     {
-                        var groupIds = group.Select(x => x.Id).ToHashSet();
+                        var groupIds = group.Value;
                         var groupVotes = activeVotes
                             .Where(x => groupIds.Contains(x.PlayAwardCategoryId))
                             .ToList();
@@ -963,7 +954,6 @@ namespace YkbAfife.Business.Service.JuryVoting
                             SubmittedScoreCount = submittedScores.Count
                         });
                 }
-                var submittedByGroup = new Dictionary<string, CategoryVoteRequest>();
                 var selectedCategoryById = categoryRows.ToDictionary(x => x.Id);
                 var voteChanges = new List<VoteChange>();
                 var requiresAdditionalVoting = false;
@@ -979,24 +969,15 @@ namespace YkbAfife.Business.Service.JuryVoting
                             "Gönderilen aday aktif/yayında değildir veya bu oyuna ait değildir.",
                             submitted);
                     }
-                    var groupKey = BuildCandidateGroupKey(
-                        selectedCategory.AwardCategoryCode,
-                        selectedCategory.RoleCode,
-                        selectedCategory.Role);
-                    if (!submittedByGroup.TryAdd(groupKey, submitted))
+                    var groupKey = new { selectedCategory.AwardCategoryCode, selectedCategory.RoleCode };
+                    // Each submitted actor consumes exactly one card, including both members of a cast.
+                    if (!groups.Remove(groupKey, out var groupIds))
                     {
                         return await FailAsync(
                             JuryVotingSaveVoteResult.MultipleCandidatesForSameCard,
                             "Aynı mantıksal aday kartından birden fazla adaya oy gönderilemez.",
                             new { GroupKey = groupKey, submittedScores });
                     }
-                    var groupIds = categoryRows
-                        .Where(x =>
-                            x.AwardCategoryCode == selectedCategory.AwardCategoryCode &&
-                            x.RoleCode == selectedCategory.RoleCode &&
-                            x.Role == selectedCategory.Role)
-                        .Select(x => x.Id)
-                        .ToHashSet();
                     var existingGroupVote = activeVotes
                         .SingleOrDefault(x =>
                             groupIds.Contains(x.PlayAwardCategoryId));
@@ -1019,22 +1000,12 @@ namespace YkbAfife.Business.Service.JuryVoting
                         existingGroupVote,
                         groupIds));
                 }
-                if (mustSubmitEveryCard)
+                if (mustSubmitEveryCard && groups.Count != 0)
                 {
-                    foreach (var group in groups)
-                    {
-                        var key = BuildCandidateGroupKey(
-                            group.Key.AwardCategoryCode,
-                            group.Key.RoleCode,
-                            group.Key.Role);
-                        if (!submittedByGroup.ContainsKey(key))
-                        {
-                            return await FailAsync(
-                                JuryVotingSaveVoteResult.IncompleteVoteSet,
-                                "Bir veya daha fazla aday kartı gönderilmemiş.",
-                                new { MissingGroupKey = key });
-                        }
-                    }
+                    return await FailAsync(
+                        JuryVotingSaveVoteResult.IncompleteVoteSet,
+                        "Bir veya daha fazla aday kartı gönderilmemiş.",
+                        new { MissingGroupKey = groups.Keys.First() });
                 }
                 var feeEntity = await _context.JuryGameTicketFees
                     .IgnoreQueryFilters()
@@ -1426,18 +1397,6 @@ VALUES
                 DateTime.UtcNow,
                 timeZone);
         }
-        private static string BuildCandidateGroupKey(
-            int awardCategoryCode,
-            int roleCode,
-            string? role)
-        {
-            return string.Concat(
-                awardCategoryCode,
-                "|",
-                roleCode,
-                "|",
-                (role ?? string.Empty).Trim());
-        }
         private static string? SerializeForLog(object? value)
         {
             return value is null
@@ -1523,8 +1482,7 @@ VALUES
                     {
                         playAwardCategory.PlayId,
                         playAwardCategory.AwardCategoryCode,
-                        playAwardCategory.RoleCode,
-                        Role = (playAwardCategory.Role ?? string.Empty).Trim()
+                        playAwardCategory.RoleCode
                     })
                 .Distinct()
                 .GroupBy(x => x.PlayId)
@@ -1540,8 +1498,7 @@ VALUES
                 {
                     playAwardCategory.PlayId,
                     playAwardCategory.AwardCategoryCode,
-                    playAwardCategory.RoleCode,
-                    Role = (playAwardCategory.Role ?? string.Empty).Trim()
+                    playAwardCategory.RoleCode
                 })
                 .Distinct()
                 .GroupBy(playAwardCategory => playAwardCategory.PlayId)
@@ -1781,8 +1738,7 @@ VALUES
                     {
                         playAwardCategory.PlayId,
                         playAwardCategory.AwardCategoryCode,
-                        playAwardCategory.RoleCode,
-                        Role = (playAwardCategory.Role ?? string.Empty).Trim()
+                        playAwardCategory.RoleCode
                     })
                 .Distinct()
                 .GroupBy(x => x.PlayId)
@@ -1798,8 +1754,7 @@ VALUES
                 {
                     playAwardCategory.PlayId,
                     playAwardCategory.AwardCategoryCode,
-                    playAwardCategory.RoleCode,
-                    Role = (playAwardCategory.Role ?? string.Empty).Trim()
+                    playAwardCategory.RoleCode
                 })
                 .Distinct()
                 .GroupBy(playAwardCategory => playAwardCategory.PlayId)

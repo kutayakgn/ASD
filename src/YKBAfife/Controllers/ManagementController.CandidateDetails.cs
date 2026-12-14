@@ -9,6 +9,7 @@ public sealed partial class ManagementController
 {
     private async Task<IActionResult> CandidateDetailsCoreAsync(Guid id, CancellationToken cancellationToken)
     {
+        var castMembers = context.PlayAwardCategories.CastMembers();
         var data = await (
             from candidate in context.PlayAwardCategories.AsNoTracking()
             join play in context.Plays.AsNoTracking() on candidate.PlayId equals play.Id
@@ -18,6 +19,8 @@ public sealed partial class ManagementController
             select new
             {
                 Candidate = candidate,
+                CastState = castMembers.Where(member => member.CandidateId == candidate.Id)
+                    .Select(member => member.State).FirstOrDefault(),
                 Play = play,
                 category.CategoryName,
                 PreviousProductionVersion = play.SourceForm != null && play.SourceForm.PreviousProductionVersion
@@ -51,7 +54,7 @@ public sealed partial class ManagementController
             CategoryName = data.CategoryName,
             Candidate = data.Candidate.Candidate,
             Role = data.Candidate.Role ?? "-",
-            CurrentState = data.Candidate.IsCurrent ? "Yeni Aday" : "Eski Aday",
+            CurrentState = data.CastState ?? (data.Candidate.IsCurrent ? "Yeni Aday" : "Eski Aday"),
             Status = data.Candidate.IsActive ? "Aktif" : "Aktif Değil",
             CreatedAt = data.Candidate.CreatedAt,
             CreatedByName = data.Candidate.CreatedBy.HasValue &&

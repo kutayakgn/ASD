@@ -28,5 +28,6 @@ public sealed class AddCandidateReplacementOptionViewModel
     public string CandidateName { get; init; } = string.Empty;
     public string? Role { get; init; }
     public int RoleCode { get; init; }
+    public bool CanAddCast { get; init; }
     public string DisplayName { get; init; } = string.Empty;
 }

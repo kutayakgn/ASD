@@ -1,7 +1,8 @@
 (() => {
     const placeholderFor = (select) => {
         if (select.matches("[data-candidate-category-select]")) return "Kategori seçiniz";
-        if (select.matches("[data-candidate-replacement-select]")) return "Aday/rol seçiniz";
+        if (select.matches("[data-candidate-replacement-select]"))
+            return select.dataset.castMode === "true" ? "Castlı oyuncu seçiniz" : "Aday/rol seçiniz";
         return "Oyun seçiniz";
     };
 
@@ -128,6 +129,7 @@
         const categorySelect = component.querySelector("[data-candidate-category-select]");
         const categoryInput = component.querySelector("[data-candidate-category]");
         const replacementField = component.querySelector("[data-candidate-replacement-field]");
+        const replacementLabel = component.querySelector("[data-candidate-replacement-label]");
         const replacementSelect = component.querySelector("[data-candidate-replacement-select]");
         const replacementInput = component.querySelector("[data-candidate-replacement]");
         const roleField = component.querySelector("[data-candidate-role-field]");
@@ -148,7 +150,9 @@
                 `[data-candidate-select-option][data-value='${CSS.escape(playInput?.value || "")}']`);
             const previousProductionVersion = selectedPlay?.dataset.previousProductionVersion === "true";
             categorySelect?.querySelectorAll("[data-candidate-select-option]").forEach((option) => {
-                option.hidden = previousProductionVersion && option.dataset.previousProductionVersionExcluded === "true";
+                option.hidden = (previousProductionVersion && option.dataset.previousProductionVersionExcluded === "true") ||
+                    (selectedMode() === "cast" &&
+                        (option.dataset.supportsRolePhoto !== "true" || option.dataset.multiCandidate !== "true"));
             });
             if (selectedCategoryOption()?.hidden && categorySelect) clearSelect(categorySelect);
         };
@@ -156,14 +160,14 @@
         const syncRole = () => {
             if (!roleField || !roleInput) return;
             const supportsRoleAndPhoto = selectedCategoryOption()?.dataset.supportsRolePhoto === "true";
-            const changeMode = selectedMode() === "change";
+            const usesExistingRole = selectedMode() !== "new";
             const replacement = selectedReplacementOption();
-            roleField.hidden = !supportsRoleAndPhoto || changeMode;
-            roleInput.disabled = !supportsRoleAndPhoto || changeMode;
-            roleInput.required = supportsRoleAndPhoto && !changeMode;
+            roleField.hidden = !supportsRoleAndPhoto || usesExistingRole;
+            roleInput.disabled = roleField.hidden;
+            roleInput.required = !roleField.hidden;
             roleInput.readOnly = false;
             if (!supportsRoleAndPhoto) roleInput.value = "";
-            else if (changeMode) roleInput.value = replacement?.dataset.role || "";
+            else if (usesExistingRole) roleInput.value = replacement?.dataset.role || "";
         };
 
         const syncPhoto = () => {
@@ -177,28 +181,31 @@
 
         const syncReplacements = () => {
             if (!replacementField || !replacementSelect || !replacementInput) return;
-            const changeMode = selectedMode() === "change";
-            replacementField.hidden = !changeMode;
-            if (!changeMode) {
+            const castMode = selectedMode() === "cast";
+            replacementSelect.dataset.castMode = String(castMode);
+            if (replacementLabel) replacementLabel.textContent = castMode ? "Castlı Oyuncu" : "Değişimi Yapılacak Aday/Rol";
+            replacementField.hidden = selectedMode() === "new";
+            if (replacementField.hidden) {
                 clearSelect(replacementSelect);
-                syncRole();
                 return;
             }
 
             const categoryCode = categoryInput?.value || "";
             const options = [...replacementSelect.querySelectorAll("[data-candidate-select-option]")];
-            const matching = options.filter((option) => option.dataset.categoryCode === categoryCode);
-            options.forEach((option) => { option.hidden = !matching.includes(option); });
+            const matching = options.filter((option) => {
+                option.hidden = option.dataset.categoryCode !== categoryCode ||
+                    (castMode && option.dataset.canAddCast !== "true");
+                return !option.hidden;
+            });
 
             const selected = selectedReplacementOption();
-            if (!selected || selected.hidden) clearSelect(replacementSelect);
             const trigger = replacementSelect.querySelector("[data-candidate-select-trigger]");
             if (trigger) trigger.disabled = matching.length === 0;
 
             if (matching.length === 1) selectOption(replacementSelect, matching[0], false);
-            else if (matching.length === 0) clearSelect(replacementSelect, "Bu kategoride güncel aday yok");
+            else if (categoryCode && matching.length === 0) clearSelect(replacementSelect,
+                castMode ? "Bu kategoride uygun aktif oyuncu yok" : "Bu kategoride güncel aday yok");
             else if (!selected || selected.hidden) clearSelect(replacementSelect);
-            syncRole();
         };
 
         const syncAll = () => {
@@ -255,6 +262,8 @@
             if (!categoryInput?.value || !selectedCategoryOption() || selectedCategoryOption().hidden)
                 errors.push("Geçerli bir ödül kategorisi seçiniz.");
             if (selectedMode() === "change" && !replacementInput?.value) errors.push("Değişimi yapılacak aday/rol seçimi zorunludur.");
+            if (selectedMode() === "cast" && (!selectedReplacementOption() || selectedReplacementOption().hidden))
+                errors.push("Castlı oyuncu seçimi zorunludur.");
             if (candidate.length < 2) errors.push("Adı Soyadı alanı en az 2 karakter olmalıdır.");
             if (!status) errors.push("Statü seçimi zorunludur.");
             if (supportsRoleAndPhoto && selectedMode() === "new" && !roleInput?.value.trim()) errors.push("Rol Adı alanı zorunludur.");

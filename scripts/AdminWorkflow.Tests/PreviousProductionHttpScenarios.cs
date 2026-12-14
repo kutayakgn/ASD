@@ -81,6 +81,7 @@ internal static class PreviousProductionHttpScenarios
                 candidate.IsPublished && candidate.IsCurrent), "A normal production still accepts a technical candidate through HTTP.");
         var technical = await db.PlayAwardCategories.AsNoTracking().SingleAsync(candidate => candidate.PlayId == normalPlay.Id &&
             candidate.AwardCategoryCode == 1007 && candidate.Candidate == technicalName && candidate.IsPublished && candidate.IsCurrent);
+        await CheckCastAsync();
         var beforeTampering = await CandidateSnapshot();
         using (var response = await Add(previousPlay, normalPlay.Id, 1007, "Mismatched normal play"))
             check(response.StatusCode == HttpStatusCode.NotFound && await CandidateSnapshot() == beforeTampering,
@@ -187,12 +188,68 @@ internal static class PreviousProductionHttpScenarios
             check(response.IsSuccessStatusCode, "A linked production details page renders successfully over HTTP.");
             return await response.Content.ReadAsStringAsync();
         }
-        Task<HttpResponseMessage> Add(Play routePlay, Guid postedPlayId, int code, string name) => client.PostAsync(
+        async Task CheckCastAsync()
+        {
+            var html = await Page(previousPlay);
+            check(html.Contains("value=\"cast\"") && html.Contains("data-can-add-cast=\"true\""),
+                "The add form exposes cast mode with an eligible performer.");
+
+            async Task Reject(Play play, int code, Guid selected, string name)
+            {
+                var before = await CandidateSnapshot();
+                using var response = await Add(play, play.Id, code, name, "cast", selected);
+                check(response.IsSuccessStatusCode && await CandidateSnapshot() == before,
+                    $"Invalid cast request rejected without changing candidates: {name}.");
+            }
+            await Reject(normalPlay, 1007, technical.Id, "Technical cast");
+            await Reject(normalPlay, 1003, performer.Id, "Other play");
+            await Reject(previousPlay, 1004, performer.Id, "Other category");
+            await Reject(previousPlay, 1003, performer.Id, "Edited HTTP performer");
+
+            using var added = await Add(previousPlay, previousPlay.Id, 1003, "Alternate", "cast", performer.Id);
+            var role = db.PlayAwardCategories.AsNoTracking().Where(item => item.PlayId == previousPlay.Id &&
+                item.AwardCategoryCode == 1003 && item.RoleCode == performer.RoleCode && item.IsPublished);
+            var pair = await role.Where(item => item.IsCurrent).ToListAsync();
+            check(added.IsSuccessStatusCode && pair.Count == 2 && pair.All(item => item.IsActive && item.Role == performer.Role) &&
+                pair.Any(item => item.Id == performer.Id) && pair.All(item => item.SourceFormCandidateOrder.HasValue) &&
+                pair.Select(item => item.SourceFormCandidateOrder).Distinct().Count() == 2,
+                "Cast preserves both active players on one role, ignoring the submitted role and allocating a distinct Form slot.");
+            var alternate = pair.Single(item => item.Candidate == "Alternate");
+            var payload = await db.Forms.AsNoTracking().Where(form => form.Id == previous.Id).Select(form => form.LeadActress).SingleAsync();
+            using var json = JsonDocument.Parse(payload!);
+            check(json.RootElement.EnumerateArray().Select(item => item.GetProperty("Name").GetString())
+                .SequenceEqual(new[] { "Edited HTTP performer", "Alternate" }),
+                "Both actors survive reverse synchronization into the same Form.");
+            await Reject(previousPlay, 1003, alternate.Id, "Third player");
+
+            using var changed = await Add(previousPlay, previousPlay.Id, 1003, "Next alternate", "change", alternate.Id);
+            var after = await role.ToListAsync();
+            check(changed.IsSuccessStatusCode && after.Count(item => item.IsCurrent) == 2 &&
+                after.Single(item => item.Id == performer.Id).IsCurrent && !after.Single(item => item.Id == alternate.Id).IsCurrent &&
+                after.Single(item => item.Candidate == "Next alternate").SourceFormCandidateOrder == alternate.SourceFormCandidateOrder,
+                "Role change replaces only the selected member of a cast pair.");
+            await Reject(previousPlay, 1003, alternate.Id, "Historical player");
+            using var inactive = await Add(previousPlay, previousPlay.Id, 1004, "Inactive actor", active: false);
+            var inactiveActor = await db.PlayAwardCategories.AsNoTracking().SingleAsync(item =>
+                item.PlayId == previousPlay.Id && item.Candidate == "Inactive actor" && !item.IsActive);
+            await Reject(previousPlay, 1004, inactiveActor.Id, "Inactive selection");
+            var actor = await db.PlayAwardCategories.AsNoTracking().SingleAsync(item => item.PlayId == previousPlay.Id &&
+                item.AwardCategoryCode == 1004 && item.IsPublished && item.IsCurrent && item.IsActive);
+            using var standby = await Add(previousPlay, previousPlay.Id, 1004, "Inactive alternate", "cast", actor.Id, false);
+            check(standby.IsSuccessStatusCode && await db.PlayAwardCategories.AsNoTracking().AnyAsync(item =>
+                item.PlayId == previousPlay.Id && item.RoleCode == actor.RoleCode && item.Candidate == "Inactive alternate" &&
+                item.IsPublished && item.IsCurrent && !item.IsActive), "Inactive cast status is preserved.");
+            await Reject(previousPlay, 1004, actor.Id, "Third player while alternate inactive");
+        }
+
+        Task<HttpResponseMessage> Add(Play routePlay, Guid postedPlayId, int code, string name,
+            string mode = "new", Guid? selected = null, bool active = true) => client.PostAsync(
             "oyunlar/" + routePlay.Slug + "/aday-ekle", new FormUrlEncodedContent(new Dictionary<string, string>
             {
-                ["__RequestVerificationToken"] = token, ["Input.Mode"] = "new", ["Input.PlayId"] = postedPlayId.ToString(),
+                ["__RequestVerificationToken"] = token, ["Input.Mode"] = mode, ["Input.PlayId"] = postedPlayId.ToString(),
+                ["Input.ReplacedCandidateId"] = selected?.ToString() ?? "",
                 ["Input.AwardCategoryCode"] = code.ToString(CultureInfo.InvariantCulture), ["Input.Candidate"] = name,
-                ["Input.Role"] = "HTTP role " + code, ["Input.IsActive"] = "true"
+                ["Input.Role"] = selected.HasValue ? "Ignore this role" : "HTTP role " + code, ["Input.IsActive"] = active.ToString()
             }));
         Task<HttpResponseMessage> Edit(Guid id, string name, string role, Guid forgedParent) => client.PostAsync(
             $"adaylar/{id}/duzenle", new FormUrlEncodedContent(new Dictionary<string, string>

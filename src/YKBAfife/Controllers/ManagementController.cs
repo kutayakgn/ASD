@@ -1781,7 +1781,9 @@ public sealed partial class ManagementController(
         input.Candidate = input.Candidate?.Trim() ?? string.Empty;
         input.Role = string.IsNullOrWhiteSpace(input.Role) ? null : input.Role.Trim();
         var isChangeMode = string.Equals(input.Mode, "change", StringComparison.Ordinal);
-        if (!isChangeMode && !string.Equals(input.Mode, "new", StringComparison.Ordinal))
+        var isCastMode = string.Equals(input.Mode, "cast", StringComparison.Ordinal);
+        var usesExistingRole = isChangeMode || isCastMode;
+        if (!usesExistingRole && !string.Equals(input.Mode, "new", StringComparison.Ordinal))
         {
             return RedirectToCandidateSectionWithPopup(slug, "fail", "Geçerli bir aday işlem türü seçiniz.");
         }
@@ -1807,7 +1809,12 @@ public sealed partial class ManagementController(
 
         var categorySupportsRoleAndPhoto =
             CandidateCategoryPolicy.SupportsRoleAndPhoto(category.CategoryCode);
-        if (!categorySupportsRoleAndPhoto)
+        if (isCastMode && (!categorySupportsRoleAndPhoto || !category.MultiCandidate))
+        {
+            return RedirectToCandidateSectionWithPopup(
+                slug, "fail", "Cast aday yalnızca oyunculuk kategorilerine eklenebilir.");
+        }
+        if (!categorySupportsRoleAndPhoto || usesExistingRole)
         {
             input.Role = null;
         }
@@ -1822,7 +1829,7 @@ public sealed partial class ManagementController(
             return RedirectToCandidateSectionWithPopup(slug, "fail", "Statü seçimi zorunludur.");
         }
 
-        if (categorySupportsRoleAndPhoto && input.Role is null && !isChangeMode)
+        if (categorySupportsRoleAndPhoto && input.Role is null && !usesExistingRole)
         {
             return RedirectToCandidateSectionWithPopup(slug, "fail", "Rol Adı alanı zorunludur.");
         }
@@ -1897,31 +1904,30 @@ public sealed partial class ManagementController(
             int roleCode;
             string? role;
             int? sourceFormCandidateOrder = null;
-            if (isChangeMode)
+            if (usesExistingRole)
             {
-                if (!input.ReplacedCandidateId.HasValue)
+                var selectedCandidate = categoryCandidates.SingleOrDefault(item =>
+                    item.Id == input.ReplacedCandidateId && item.IsCurrent);
+                if (selectedCandidate is null)
                 {
                     await transaction.RollbackAsync(cancellationToken);
                     return RedirectToCandidateSectionWithPopup(
-                        slug,
-                        "fail",
-                        "Değişimi yapılacak aday/rol seçimi zorunludur.");
+                        slug, "fail", isCastMode
+                            ? "Bu kategoride aktif bir castlı oyuncu seçiniz."
+                            : "Değişimi yapılacak güncel aday/rol seçiniz.");
                 }
 
-                var replacedCandidate = categoryCandidates.SingleOrDefault(item =>
-                    item.Id == input.ReplacedCandidateId.Value && item.IsCurrent);
-                if (replacedCandidate is null)
+                roleCode = selectedCandidate.RoleCode;
+                role = selectedCandidate.Role;
+                if (isCastMode && !CandidateCategoryPolicy.CanAddCast(
+                    category.CategoryCode, roleCode, role, selectedCandidate.IsActive,
+                    categoryCandidates.Count(item => item.IsCurrent && item.RoleCode == roleCode)))
                 {
                     await transaction.RollbackAsync(cancellationToken);
                     return RedirectToCandidateSectionWithPopup(
-                        slug,
-                        "fail",
-                        "Değişimi yapılacak güncel aday/rol bulunamadı.");
+                        slug, "fail", "Oyuncu artık uygun değil veya bu rolde zaten iki güncel oyuncu var.");
                 }
 
-                roleCode = replacedCandidate.RoleCode;
-                role = replacedCandidate.Role;
-                sourceFormCandidateOrder = replacedCandidate.SourceFormCandidateOrder;
                 if (categorySupportsRoleAndPhoto && string.IsNullOrWhiteSpace(role))
                 {
                     await transaction.RollbackAsync(cancellationToken);
@@ -1943,9 +1949,15 @@ public sealed partial class ManagementController(
                         "Aynı aday bu kategori ve rol için daha önce kaydedilmiş.");
                 }
 
-                replacedCandidate.IsCurrent = false;
-                replacedCandidate.UpdatedAt = TurkeyTime.Now;
-                replacedCandidate.UpdatedBy = currentUserId;
+                // Cast shares the voting card (RoleCode), but needs its own Form slot and ranking ID.
+                // Only a replacement takes over an existing slot and retires the selected player.
+                if (isChangeMode)
+                {
+                    sourceFormCandidateOrder = selectedCandidate.SourceFormCandidateOrder;
+                    selectedCandidate.IsCurrent = false;
+                    selectedCandidate.UpdatedAt = TurkeyTime.Now;
+                    selectedCandidate.UpdatedBy = currentUserId;
+                }
             }
             else if (category.MultiCandidate)
             {
@@ -2026,9 +2038,12 @@ public sealed partial class ManagementController(
                 "Aday kaydı oluşturulamadı. Kategori ve rol bilgilerini kontrol ederek tekrar deneyiniz.");
         }
 
-        var successMessage = isChangeMode
-            ? "Aday / Rol değişimi başarıyla kaydedildi."
-            : "Aday başarıyla eklendi.";
+        var successMessage = input.Mode switch
+        {
+            "change" => "Aday / Rol değişimi başarıyla kaydedildi.",
+            "cast" => "Cast aday başarıyla eklendi.",
+            _ => "Aday başarıyla eklendi."
+        };
         return RedirectToCandidateSectionWithPopup(slug, "success", successMessage);
     }
 

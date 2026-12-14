@@ -60,6 +60,7 @@ public sealed class CandidateReportService(AfifeContext context) : ICandidateRep
 
     private IQueryable<CandidateTableRowViewModel> BuildQuery(CandidateTableQuery query)
     {
+        var castMembers = context.PlayAwardCategories.CastMembers();
         var candidates =
             from candidate in context.PlayAwardCategories.AsNoTracking().WhereAllowedForProductionVersion()
             join category in context.AwardCategories.AsNoTracking()
@@ -76,6 +77,8 @@ public sealed class CandidateReportService(AfifeContext context) : ICandidateRep
                 Candidate = candidate.Candidate,
                 Role = candidate.Role ?? string.Empty,
                 IsCurrent = candidate.IsCurrent,
+                CastState = castMembers.Where(member => member.CandidateId == candidate.Id)
+                    .Select(member => member.State).FirstOrDefault(),
                 RoleCandidateCount = context.PlayAwardCategories.Count(other =>
                     other.PlayId == candidate.PlayId &&
                     other.AwardCategoryCode == candidate.AwardCategoryCode &&

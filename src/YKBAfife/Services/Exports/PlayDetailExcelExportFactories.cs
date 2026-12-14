@@ -48,7 +48,7 @@ public static class CandidateExcelExportFactory
             new() { Header = "Ödül Kategorisi", Width = 42 },
             new() { Header = "Aday Adı", Width = 28 },
             new() { Header = "Rol Adı", Width = 24 },
-            new() { Header = "Rol Değişimi", Width = 16 },
+            new() { Header = "Rol Değişimi / Cast", Width = 24 },
             new() { Header = "Eklenme Tarihi", Width = 22 },
             new() { Header = "Statü", Width = 14 }
         ],
@@ -57,7 +57,7 @@ public static class CandidateExcelExportFactory
             new() { Value = row.CategoryName },
             new() { Value = row.Candidate },
             new() { Value = string.IsNullOrWhiteSpace(row.Role) ? "-" : row.Role },
-            new() { Value = row.RoleCandidateCount <= 1 ? "-" : row.IsCurrent ? "Yeni Aday" : "Eski Aday" },
+            new() { Value = row.ReplacementState },
             new() { Value = row.CreatedAt },
             new() { Value = row.IsActive ? "Aktif" : "Aktif Değil" }
         ]).ToArray(),
@@ -68,7 +68,7 @@ public static class CandidateExcelExportFactory
     {
         CandidateSortColumns.Candidate => "Adı Soyadı",
         CandidateSortColumns.Role => "Rol Adı",
-        CandidateSortColumns.Replacement => "Rol Değişimi",
+        CandidateSortColumns.Replacement => "Rol Değişimi / Cast",
         CandidateSortColumns.CreatedAt => "Eklenme Tarihi",
         CandidateSortColumns.Status => "Statü",
         _ => "Ödül Kategorisi"

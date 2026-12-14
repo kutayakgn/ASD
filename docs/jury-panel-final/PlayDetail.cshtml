@@ -247,7 +247,9 @@
 
                                          role="alert">
 <img src="~/icon/info-circle-solid.svg" width="20" height="20" alt="Bilgi" />
-<span>Bu kategori için, sezon içinde oyuncu değişikliği gerçekleşmiştir. Lütfen değerlendirmek istediğiniz oyuncuyu seçin.</span>
+<span>@(categoryCard.Candidates.Count(candidate => candidate.IsCurrent) > 1
+    ? "Bu rolü birden fazla oyuncu dönüşümlü oynuyor. Lütfen izlediğiniz oyuncuyu seçin."
+    : "Bu kategori için, sezon içinde oyuncu değişikliği gerçekleşmiştir. Lütfen değerlendirmek istediğiniz oyuncuyu seçin.")</span>
 </div>
 <div class="category-stars@(shouldShowCandidateSelectionInfo ? " d-none" : string.Empty)">
 
@@ -1024,7 +1026,7 @@
                 InvalidTicketFee: "Bilet ücreti 1-99999 arasında tam sayı olmalıdır.",
                 TicketFeeAlreadySaved: "Bilet ücreti daha önce kaydedildiği için değiştirilemez. Yalnızca aday oylarınızı güncelleyebilirsiniz.",
                 CandidateNotEligible: "Seçilen aday artık aktif veya yayında değil.",
-                MultipleCandidatesForSameCard: "Aynı kategoride yalnızca bir aday seçebilirsiniz.",
+                MultipleCandidatesForSameCard: "Aynı rol için yalnızca bir aday seçebilirsiniz.",
                 IncompleteVoteSet: "Enabled durumdaki tüm aday kartlarını ve bilet ücretini doldurmalısınız.",
                 AdditionalVotingNotAvailable: "Oy güncellemek için kullanılabilir ek oylama hakkınız yok.",
                 AdditionalVotingAlreadyUsed: "Ek oylama hakkınız başka bir işlemde kullanılmış.",

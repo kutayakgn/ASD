@@ -69,7 +69,49 @@ sealed class RegressionChecks(string connection)
         await TestConcurrentFirstFeeAsync();
         await TestAdminCorrectionAsync(fixture);
         await TestRollbackAsync(fixture);
+        await TestCastVotingAsync();
         Console.WriteLine($"PASS: {assertions} additional voting regression assertions using actual kit service methods.");
+    }
+
+    private async Task TestCastVotingAsync()
+    {
+        var first = await SeedFixtureAsync();
+        var alternateId = Guid.NewGuid();
+        await ExecuteAsync("""
+            INSERT INTO dbo.PlayAwardCategories
+                (Id, PlayId, AwardCategoryCode, Candidate, Role, RoleCode, IsPublished, IsActive, IsCurrent, CreatedAt)
+            SELECT @alternate, PlayId, AwardCategoryCode, N'Alternate actress', Role, RoleCode, 1, 1, 1, SYSDATETIME()
+            FROM dbo.PlayAwardCategories WHERE Id = @original
+            """, ("@alternate", alternateId), ("@original", first.CandidateId));
+
+        var card = (await DetailAsync(first)).AwardCategories.Single(item => item.AwardCategoryCode == 1003);
+        Check(card.SelectedPlayAwardCategoryId == Guid.Empty && card.Candidates.Count == 2 &&
+            card.Candidates.All(item => item.IsCurrent && item.Candidate.Contains("Cast Oyuncusu")),
+            "Two current actors share one card without a preselected actor or a replacement label.");
+        var duplicate = Request(first, 110, 9, null, null);
+        duplicate.Scores[0] = new CategoryVoteRequest { PlayAwardCategoryId = alternateId, Score = 4 };
+        await using (var invalidContext = Context())
+            Check(await Service(invalidContext).SaveVoteAsync(first.JuryId, duplicate) ==
+                JuryVotingSaveVoteResult.MultipleCandidatesForSameCard,
+                "Submitting both cast members in place of another card is rejected.");
+        var second = first with
+        {
+            JuryId = (await SeedFixtureAsync()).JuryId,
+            CandidateId = alternateId,
+            CandidateIds = first.CandidateIds.Select(id => id == first.CandidateId ? alternateId : id).ToArray()
+        };
+        Check(await SaveAsync(first, 110, 9) == JuryVotingSaveVoteResult.Success &&
+              await SaveAsync(second, 100, 4) == JuryVotingSaveVoteResult.Success,
+            "Each jury member can choose either actor while submitting exactly one vote per card.");
+        Check((await DetailAsync(second)).AwardCategories.Single(item => item.AwardCategoryCode == 1003)
+            .SelectedPlayAwardCategoryId == alternateId, "The selected alternate survives a page reload.");
+        await using var context = Context();
+        var rankings = await context.Rankings.Where(item => item.PlayId == first.PlayId && item.IsPublished &&
+            (item.PlayAwardCategoryId == first.CandidateId || item.PlayAwardCategoryId == alternateId))
+            .ToDictionaryAsync(item => item.PlayAwardCategoryId);
+        Check(rankings.Count == 2 && rankings.Values.All(row => row.NumberOfActiveVote == 1) &&
+            rankings[first.CandidateId].ArithmeticMean == 9 && rankings[alternateId].ArithmeticMean == 4,
+            "Rankings keep vote counts and means separate for the actors sharing the same card.");
     }
 
     private async Task TestFirstVoteAsync(Fixture fixture)

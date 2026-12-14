@@ -72,12 +72,16 @@ public sealed class AddCandidateViewComponent(AfifeContext context) : ViewCompon
                     candidate.Id,
                     CategoryCode = candidate.AwardCategoryCode,
                     CandidateName = candidate.Candidate,
+                    candidate.IsActive,
                     candidate.Role,
                     candidate.RoleCode
                 })
                 .ToListAsync(cancellationToken)
             : [];
 
+        var currentRoleCounts = replacementRows
+            .GroupBy(candidate => (candidate.CategoryCode, candidate.RoleCode))
+            .ToDictionary(group => group.Key, group => group.Count());
         var replacementCandidates = replacementRows
             .Select(candidate => new AddCandidateReplacementOptionViewModel
             {
@@ -86,6 +90,9 @@ public sealed class AddCandidateViewComponent(AfifeContext context) : ViewCompon
                 CandidateName = candidate.CandidateName,
                 Role = candidate.Role,
                 RoleCode = candidate.RoleCode,
+                CanAddCast = CandidateCategoryPolicy.CanAddCast(
+                    candidate.CategoryCode, candidate.RoleCode, candidate.Role, candidate.IsActive,
+                    currentRoleCounts[(candidate.CategoryCode, candidate.RoleCode)]),
                 DisplayName = string.IsNullOrWhiteSpace(candidate.Role)
                     ? candidate.CandidateName
                     : $"{candidate.CandidateName} / {candidate.Role}"
