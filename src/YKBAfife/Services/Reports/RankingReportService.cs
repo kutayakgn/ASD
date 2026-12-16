@@ -36,22 +36,23 @@ public sealed class RankingReportService(AfifeContext context) : IRankingReportS
             .ToArrayAsync(cancellationToken);
 
         var normalized = Normalize(query, categories);
-        var selectedCategory = categories.First(category =>
-            category.CategoryCode == normalized.CategoryCode);
-
         var source =
             from ranking in context.Rankings.AsNoTracking()
             join candidate in context.PlayAwardCategories.AsNoTracking()
                 on ranking.PlayAwardCategoryId equals candidate.Id
             join play in context.Plays.AsNoTracking()
                 on ranking.PlayId equals play.Id
-            where candidate.AwardCategoryCode == normalized.CategoryCode
+            join category in context.AwardCategories.AsNoTracking()
+                on candidate.AwardCategoryCode equals category.CategoryCode
+            where normalized.CategoryCode == RankingTableQuery.AllCategories
+                || category.CategoryCode == normalized.CategoryCode
             select new RankingData
             {
                 PlayAwardCategoryId = candidate.Id,
-                CategoryName = selectedCategory.CategoryName,
+                CategoryCode = category.CategoryCode,
+                CategoryName = category.CategoryName,
+                DisplayName = category.HasRoleAndPhoto ? candidate.Candidate : play.TheaterName,
                 CandidateName = candidate.Candidate,
-                TheaterName = play.TheaterName,
                 PlayName = play.PlayName,
                 NumberOfActiveVote = ranking.NumberOfActiveVote,
                 ArithmeticMean = ranking.ArithmeticMean,
@@ -62,7 +63,26 @@ public sealed class RankingReportService(AfifeContext context) : IRankingReportS
                 ConfidenceValue = ranking.ConfidenceValue
             };
 
-        var totalCount = await source.CountAsync(cancellationToken);
+        // Confidence positions are computed at read time, including when a page starts mid-category.
+        var categoryOffsets = new Dictionary<int, int>();
+        int totalCount;
+        if (normalized.CategoryCode == RankingTableQuery.AllCategories && normalized.RankingType == RankingTypes.Confidence)
+        {
+            var counts = await source.GroupBy(row => row.CategoryCode)
+                .Select(group => new { CategoryCode = group.Key, Count = group.Count() })
+                .OrderBy(group => group.CategoryCode)
+                .ToArrayAsync(cancellationToken);
+            totalCount = 0;
+            foreach (var group in counts)
+            {
+                categoryOffsets[group.CategoryCode] = totalCount;
+                totalCount += group.Count;
+            }
+        }
+        else
+        {
+            totalCount = await source.CountAsync(cancellationToken);
+        }
         var totalPages = Math.Max(1, (int)Math.Ceiling(totalCount / (double)normalized.PageSize));
         var currentPage = Math.Min(normalized.Page, totalPages);
         var ordered = ApplyOrdering(source, normalized.RankingType);
@@ -76,11 +96,11 @@ public sealed class RankingReportService(AfifeContext context) : IRankingReportS
             {
                 RankingTypes.Arithmetic => row.ArithmeticRank,
                 RankingTypes.Trimmed => row.TrimmedRank,
-                _ => offset + index + 1
+                _ => offset + index + 1 - categoryOffsets.GetValueOrDefault(row.CategoryCode)
             },
             PlayAwardCategoryId = row.PlayAwardCategoryId,
             CategoryName = row.CategoryName,
-            DisplayName = selectedCategory.HasRoleAndPhoto ? row.CandidateName : row.TheaterName,
+            DisplayName = row.DisplayName,
             PlayName = row.PlayName,
             TotalScore = row.ArithmeticMean.HasValue
                 ? Convert.ToInt32(Math.Round(row.ArithmeticMean.Value * row.NumberOfActiveVote))
@@ -101,7 +121,6 @@ public sealed class RankingReportService(AfifeContext context) : IRankingReportS
             Tab = normalized.Tab,
             RankingType = normalized.RankingType,
             CategoryCode = normalized.CategoryCode,
-            CategoryHasRoleAndPhoto = selectedCategory.HasRoleAndPhoto,
             PageSize = normalized.PageSize,
             CurrentPage = currentPage,
             TotalCount = totalCount,
@@ -183,34 +202,30 @@ public sealed class RankingReportService(AfifeContext context) : IRankingReportS
     }
     private static IOrderedQueryable<RankingData> ApplyOrdering(
         IQueryable<RankingData> source,
-        string rankingType) => rankingType switch
+        string rankingType)
+    {
+        var byCategory = source.OrderBy(row => row.CategoryCode);
+        var byRank = rankingType switch
         {
-            RankingTypes.Arithmetic => source
-                .OrderBy(row => row.ArithmeticRank == null)
-                .ThenBy(row => row.ArithmeticRank)
-                .ThenBy(row => row.CandidateName)
-                .ThenBy(row => row.PlayName),
-            RankingTypes.Confidence => source
-                .OrderBy(row => row.ArithmeticVariance == null)
-                .ThenBy(row => row.ArithmeticVariance)
-                .ThenBy(row => row.CandidateName)
-                .ThenBy(row => row.PlayName),
-            _ => source
-                .OrderBy(row => row.TrimmedRank == null)
+            RankingTypes.Arithmetic => byCategory
+                .ThenBy(row => row.ArithmeticRank == null)
+                .ThenBy(row => row.ArithmeticRank),
+            RankingTypes.Confidence => byCategory
+                .ThenBy(row => row.ArithmeticVariance == null)
+                .ThenBy(row => row.ArithmeticVariance),
+            _ => byCategory
+                .ThenBy(row => row.TrimmedRank == null)
                 .ThenBy(row => row.TrimmedRank)
-                .ThenBy(row => row.CandidateName)
-                .ThenBy(row => row.PlayName)
         };
+        return byRank.ThenBy(row => row.CandidateName)
+            .ThenBy(row => row.PlayName)
+            .ThenBy(row => row.PlayAwardCategoryId);
+    }
 
     private static RankingTableQuery Normalize(
         RankingTableQuery query,
         IReadOnlyList<RankingCategoryOptionViewModel> categories)
     {
-        if (categories.Count == 0)
-        {
-            throw new InvalidOperationException("Yayınlanmış ödül kategorisi bulunamadı.");
-        }
-
         var tab = RankingTabs.All.Contains(query.Tab) ? query.Tab : RankingTabs.CategoryTrim;
         var requestedRankingType = RankingTypes.All.Contains(query.RankingType)
             ? query.RankingType
@@ -222,11 +237,12 @@ public sealed class RankingReportService(AfifeContext context) : IRankingReportS
             RankingTabs.AllGames => requestedRankingType,
             _ => RankingTypes.Trimmed
         };
-        var categoryCode = categories.Any(category => category.CategoryCode == query.CategoryCode)
+        var categoryCode = query.CategoryCode == RankingTableQuery.AllCategories ||
+            categories.Any(category => category.CategoryCode == query.CategoryCode)
             ? query.CategoryCode
-            : categories.Any(category => category.CategoryCode == 1001)
-                ? 1001
-                : categories[0].CategoryCode;
+            : categories.Any(category => category.CategoryCode == RankingTableQuery.DefaultCategory)
+                ? RankingTableQuery.DefaultCategory
+                : categories.FirstOrDefault()?.CategoryCode ?? RankingTableQuery.AllCategories;
 
         return new RankingTableQuery
         {
@@ -241,9 +257,10 @@ public sealed class RankingReportService(AfifeContext context) : IRankingReportS
     private sealed class RankingData
     {
         public Guid PlayAwardCategoryId { get; init; }
+        public int CategoryCode { get; init; }
         public string CategoryName { get; init; } = string.Empty;
         public string CandidateName { get; init; } = string.Empty;
-        public string TheaterName { get; init; } = string.Empty;
+        public string DisplayName { get; init; } = string.Empty;
         public string PlayName { get; init; } = string.Empty;
         public int NumberOfActiveVote { get; init; }
         public double? ArithmeticMean { get; init; }

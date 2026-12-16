@@ -4,9 +4,12 @@ namespace YKBAfife.Models.ViewModels;
 
 public sealed class RankingTableQuery
 {
+    public const int AllCategories = 0;
+    public const int DefaultCategory = 1001;
+
     public string Tab { get; set; } = RankingTabs.CategoryTrim;
     public string RankingType { get; set; } = RankingTypes.Trimmed;
-    public int CategoryCode { get; set; } = 1001;
+    public int CategoryCode { get; set; } = DefaultCategory;
     public int PageSize { get; set; } = 10;
     public int Page { get; set; } = 1;
 }
@@ -15,8 +18,15 @@ public sealed class RankingTableViewModel
 {
     public string Tab { get; init; } = RankingTabs.CategoryTrim;
     public string RankingType { get; init; } = RankingTypes.Trimmed;
-    public int CategoryCode { get; init; } = 1001;
-    public bool CategoryHasRoleAndPhoto { get; init; }
+    public const string AllCategoriesLabel = "Tüm Kategoriler";
+    public int CategoryCode { get; init; } = RankingTableQuery.DefaultCategory;
+    public bool IncludesAllCategories => CategoryCode == RankingTableQuery.AllCategories;
+    private RankingCategoryOptionViewModel? SelectedCategory =>
+        Categories.FirstOrDefault(category => category.CategoryCode == CategoryCode);
+    public string CategoryLabel => SelectedCategory?.CategoryName ?? AllCategoriesLabel;
+    public string DisplayNameHeader => IncludesAllCategories
+        ? "Adı Soyadı / Tiyatro Adı"
+        : SelectedCategory?.HasRoleAndPhoto == true ? "Adı Soyadı" : "Tiyatro Adı";
     public int PageSize { get; init; } = 10;
     public int CurrentPage { get; init; } = 1;
     public int TotalCount { get; init; }

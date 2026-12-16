@@ -82,7 +82,7 @@ public static class RankingComplexTableFactory
             new() { Title = "Kategori", Key = "category", ColWidth = ColumnWidth(report, 1, 17), IsSortable = false },
             new()
             {
-                Title = report.CategoryHasRoleAndPhoto ? "Adı Soyadı" : "Tiyatro Adı",
+                Title = report.DisplayNameHeader,
                 Key = "displayName", ColWidth = ColumnWidth(report, 2, 21), IsSortable = false
             },
             new() { Title = "Oyun Adı", Key = "play", ColWidth = ColumnWidth(report, 3, 21), IsSortable = false },
@@ -178,8 +178,12 @@ public static class RankingComplexTableFactory
             AccessibleLabel = "Ödül kategorisi",
             ShowLabel = false,
             Value = report.CategoryCode.ToString(CultureInfo.InvariantCulture),
-            Options = report.Categories.Select(category =>
-                Option(category.CategoryCode.ToString(CultureInfo.InvariantCulture), category.CategoryName)).ToArray()
+            Options =
+            [
+                Option(RankingTableQuery.AllCategories.ToString(CultureInfo.InvariantCulture), RankingTableViewModel.AllCategoriesLabel),
+                .. report.Categories.Select(category =>
+                    Option(category.CategoryCode.ToString(CultureInfo.InvariantCulture), category.CategoryName))
+            ]
         });
         filters.Add(new ComplexTableSelectFilterViewModel
         {

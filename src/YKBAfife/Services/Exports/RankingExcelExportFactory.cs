@@ -13,13 +13,14 @@ public static class RankingExcelExportFactory
             RankingTypes.Confidence => "Güven Puanı",
             _ => "Trim Ortalama"
         };
-        var displayNameHeader = report.CategoryHasRoleAndPhoto ? "Adı Soyadı" : "Tiyatro Adı";
-        var categoryName = report.Categories.First(category => category.CategoryCode == report.CategoryCode).CategoryName;
+        var categoryName = report.CategoryLabel;
         var includeVariance = report.RankingType == RankingTypes.Confidence;
+        var sortLabel = includeVariance ? "Varyans" : "Sıra";
+        if (report.IncludesAllCategories) sortLabel = $"Kategori kodu, {sortLabel}";
         var columns = new List<ExcelExportColumn>
         {
             Column("Sıra", 10, ExcelExportAlignment.Center), Column("Kategori", 38),
-            Column(displayNameHeader, 34), Column("Oyun Adı", 34),
+            Column(report.DisplayNameHeader, 34), Column("Oyun Adı", 34),
             Column("Toplam Puan", 16, ExcelExportAlignment.Center),
             Column("Oy Sayısı", 18, ExcelExportAlignment.Center)
         };
@@ -43,9 +44,9 @@ public static class RankingExcelExportFactory
         {
             WorksheetName = "Sıralamalar", TableName = "Siralamalar",
             MetadataLines = ExcelExportMetadata.Create(
-                metricHeader,
+                sortLabel,
                 "asc",
-                [$"Kategori = {categoryName}", $"Görünüm = {report.PageSize} satır"],
+                [$"Kategori = {categoryName}", currentPageOnly ? $"Görünüm = {report.PageSize} satır" : "Görünüm = Tüm tablo"],
                 currentPageOnly ? report.CurrentPage : null),
             Title = $"{categoryName} - {metricHeader}", Columns = columns, Rows = rows,
             FooterLines = [$"Toplam kayıt sayısı: {rows.Length}"]
