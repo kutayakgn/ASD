@@ -19,6 +19,8 @@ public sealed class JuryWatchedPlayTableViewModel
     public string SortDirection { get; init; } = "asc";
     public int CurrentPage { get; init; } = 1;
     public int TotalCount { get; init; }
+    public int AssignedCount { get; init; }
+    public int WatchedAssignedCount { get; init; }
     public IReadOnlyList<JuryWatchedPlayRowViewModel> Rows { get; init; } = [];
 }
 

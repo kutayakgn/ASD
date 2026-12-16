@@ -31,6 +31,7 @@ public sealed class ComplexTableViewModel
     public IReadOnlyDictionary<string, string?> AdditionalRouteValues { get; init; } =
         new Dictionary<string, string?>();
     public IReadOnlyList<ComplexTableTabViewModel> Tabs { get; init; } = [];
+    public IReadOnlyList<ComplexTableSummarySegmentViewModel> HeaderInfo { get; init; } = [];
     public IReadOnlyList<ComplexTableSummarySegmentViewModel> SummaryContent { get; init; } = [];
 }
 

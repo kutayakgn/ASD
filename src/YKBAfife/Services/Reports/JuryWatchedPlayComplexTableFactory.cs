@@ -21,6 +21,7 @@ public static class JuryWatchedPlayComplexTableFactory
         ExportControllerName = "Management",
         ExportActionName = "ExportJuryWatchedPlays",
         IsExportEnabled = report.TotalCount > 0,
+        HeaderInfo = CreateHeaderInfo(report),
         AdditionalRouteValues = new Dictionary<string, string?>
         {
             ["juryId"] = report.JuryId.ToString()
@@ -86,4 +87,30 @@ public static class JuryWatchedPlayComplexTableFactory
                 new() { Text = " bulundu." }
         ]
     };
+
+    private static IReadOnlyList<ComplexTableSummarySegmentViewModel> CreateHeaderInfo(JuryWatchedPlayTableViewModel report)
+    {
+        if (report.AssignedCount == 0)
+        {
+            return [new() { Text = "Bu jüriye görev oyunu atanmadı." }];
+        }
+
+        var segments = new List<ComplexTableSummarySegmentViewModel>
+        {
+            new() { Text = "Bu jüri " },
+            new() { Text = report.AssignedCount.ToString(CultureInfo.CurrentCulture), IsEmphasized = true }
+        };
+        if (report.WatchedAssignedCount == report.AssignedCount)
+        {
+            segments.Add(new() { Text = " görev oyununun tamamını izledi." });
+        }
+        else
+        {
+            segments.Add(new() { Text = " görev oyunundan " });
+            segments.Add(new() { Text = report.WatchedAssignedCount.ToString(CultureInfo.CurrentCulture), IsEmphasized = true });
+            segments.Add(new() { Text = " tanesini izledi." });
+        }
+
+        return segments;
+    }
 }

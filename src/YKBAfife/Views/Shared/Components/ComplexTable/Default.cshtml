@@ -211,6 +211,23 @@
             }
             </form>
 
+        @if (Model.HeaderInfo.Count > 0)
+        {
+            <p class="complex-table-header-info">
+                @foreach (var segment in Model.HeaderInfo)
+                {
+                    if (segment.IsEmphasized)
+                    {
+                        <strong>@segment.Text</strong>
+                    }
+                    else
+                    {
+                        @segment.Text
+                    }
+                }
+            </p>
+        }
+
         <div class="jury-voting-table-wrapper">
             <table class="jury-voting-table">
                 <colgroup>
